@@ -192,6 +192,7 @@ function render() {
   // presupuesto
   const budget = Number(state.home.budget) || 0;
   $('budgetBox').classList.toggle('hidden', !budget);
+  $('budgetChip').classList.toggle('hidden', !!budget);
   if (budget) {
     const pct = Math.min(100, (total / budget) * 100);
     $('budgetFill').style.width = pct + '%'; $('budgetFill').classList.toggle('over', total > budget);
@@ -203,12 +204,18 @@ function render() {
   const pl = $('pendingList'); pl.innerHTML = '';
   pending.forEach((it) => {
     const li = el('li', 'item' + (it.addedBy === state.cfg.name2 ? ' alt' : ''));
-    li.appendChild(el('div', 'qty', `${it.qty || 1}×`));
+    const qb = el('button', 'qty', `${it.qty || 1}×`); qb.type = 'button';
+    qb.setAttribute('aria-label', `Cantidad de ${it.name}: ${it.qty || 1}. Toca para quitar uno`);
+    qb.onclick = () => { if ((it.qty || 1) > 1) { const q = it.qty - 1; DB.updateItem(it.id, { qty: q }); toast(`${it.name}: ${q}`); } };
+    li.appendChild(qb);
     const info = el('button', 'info'); info.type = 'button';
     info.appendChild(el('span', 'name', it.name));
     info.appendChild(el('span', 'meta', `Añadido por ${it.addedBy || '—'}`));
-    info.onclick = () => startScan(it.id);
+    info.onclick = () => openSheet({ listId: it.id, name: it.name, qty: it.qty || 1, price: '' });
     li.appendChild(info);
+    const plus = el('button', 'plus', '+'); plus.setAttribute('aria-label', `Uno más de ${it.name}`);
+    plus.onclick = () => { const q = (it.qty || 1) + 1; DB.updateItem(it.id, { qty: q }); toast(`${it.name}: ${q}`); };
+    li.appendChild(plus);
     const cam = el('button', 'cam'); cam.setAttribute('aria-label', `Tomar foto del precio de ${it.name}`);
     cam.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
     cam.onclick = () => startScan(it.id);
@@ -355,19 +362,30 @@ function parseLabel(data) {
 let sheetCtx = {};
 function openSheet(o) {
   sheetCtx = o;
-  $('sheetTitle').textContent = o.editId ? 'Editar producto' : (o.reading ? 'Leyendo la etiqueta…' : 'Producto');
+  $('sheetTitle').textContent = o.editId ? 'Editar producto' : (o.reading ? 'Leyendo la etiqueta…' : (o.listId ? `Precio de ${o.name} (a mano o con foto)` : 'Producto'));
   $('ocrStatus').textContent = o.reading ? 'Leyendo la etiqueta…' : '';
   $('preview').classList.toggle('hidden', !o.reading); $('preview').removeAttribute('src');
   $('retake').classList.toggle('hidden', !!o.editId);
+  $('retake').textContent = o.reading ? 'Otra foto' : '📷 Foto';
   $('ocrNameChip').classList.add('hidden');
   $('pName').value = o.name || ''; $('pPrice').value = o.price ? fmt(o.price) : ''; $('pQty').value = o.qty || 1;
   $('sheetBg').classList.remove('hidden');
   updateAddLabel();
 }
 function closeSheet() { $('sheetBg').classList.add('hidden'); sheetCtx = {}; }
+function cartTotal(exceptId) {
+  return state.items.filter((i) => i.status === 'carrito' && i.id !== exceptId).reduce((s, i) => s + (Number(i.price) || 0) * (i.qty || 1), 0);
+}
 function updateAddLabel() {
   const p = parseFloat(($('pPrice').value || '').replace(',', '.')) || 0, q = parseInt($('pQty').value) || 1;
   $('confirmAdd').textContent = sheetCtx.editId ? `Guardar · CHF ${fmt(p * q)}` : `Añadir · CHF ${fmt(p * q)}`;
+  // cómo queda la cuenta con este producto
+  const nuevo = cartTotal(sheetCtx.editId) + p * q, budget = Number(state.home.budget) || 0, b = $('budgetHint');
+  b.className = 'budget-hint';
+  if (!p) { b.textContent = budget ? `Tienes CHF ${fmt(budget - cartTotal(sheetCtx.editId))} disponibles` : ''; return; }
+  if (!budget) { b.textContent = `Total quedaría en CHF ${fmt(nuevo)}`; return; }
+  if (nuevo > budget) { b.classList.add('over'); b.textContent = `⚠ Con esto te pasas CHF ${fmt(nuevo - budget)} (total CHF ${fmt(nuevo)} de ${fmt(budget)})`; }
+  else b.textContent = `Total quedaría en CHF ${fmt(nuevo)} · te quedan CHF ${fmt(budget - nuevo)}`;
 }
 $('pPrice').oninput = updateAddLabel; $('pQty').oninput = updateAddLabel;
 $('qMinus').onclick = () => { $('pQty').value = Math.max(1, (parseInt($('pQty').value) || 1) - 1); updateAddLabel(); };
@@ -385,7 +403,8 @@ $('confirmAdd').onclick = () => {
   if (sheetCtx.editId) DB.updateItem(sheetCtx.editId, patch);
   else if (sheetCtx.listId) DB.updateItem(sheetCtx.listId, patch);
   else DB.addItem({ ...patch, addedBy: me() });
-  toast(`+ CHF ${fmt(price * qty)} · ${name}`);
+  const budget = Number(state.home.budget) || 0, nuevo = cartTotal(sheetCtx.editId) + price * qty;
+  toast(budget && nuevo > budget ? `⚠ Te pasas del presupuesto por CHF ${fmt(nuevo - budget)}` : `+ CHF ${fmt(price * qty)} · ${name}`);
   closeSheet();
 };
 
@@ -416,8 +435,9 @@ function setTab(t) {
   ['lista', 'carrito', 'historial'].forEach((x) => $('tab-' + x).classList.toggle('hidden', x !== t));
   window.scrollTo(0, 0);
 }
+$('budgetChip').onclick = () => $('openSettings').onclick();
 $('openSettings').onclick = () => {
-  const b = prompt('Presupuesto para esta compra en CHF (deja vacío para quitarlo):', state.home.budget || '');
+  const b = prompt('¿Cuánto dinero tienes para esta compra? (CHF, deja vacío para quitarlo)', state.home.budget || '');
   if (b == null) return;
   DB.setHome({ budget: parseFloat(b.replace(',', '.')) || 0 });
 };

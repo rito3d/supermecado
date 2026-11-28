@@ -5,7 +5,9 @@ Lista de compras compartida para dos personas, en tiempo real.
 - Uno escribe la lista en casa y el otro la ve al momento en su celular (y al revés).
 - En la tienda tocas un producto de la lista (por ejemplo, la leche), le tomas foto a la etiqueta y la app lee el **precio** (y el nombre si no estaba en la lista).
 - Arriba siempre ves el **total que vas a pagar en caja** y en qué súper estás: **Migros, Coop, Aldi, Denner** o cualquier otra tienda que añadas con **+ Otra**.
-- Puedes poner un presupuesto y ver cuánto te queda.
+- Si un producto no tiene etiqueta, tocas su nombre y escribes el precio a mano (por ejemplo, después de preguntar en caja).
+- Con **+** pides una unidad más; tocando la cantidad (2×) quitas una.
+- Pones cuánto dinero llevas (💰) y la app te avisa antes de añadir algo que te haría pasarte.
 - Al pagar guardas la compra, y en el **historial** ves cuánto gastaron en el mes en cada súper.
 - Cada producto muestra quién lo añadió y quién lo compró.
 
