@@ -3,7 +3,14 @@
 
 // Configuración de Firebase compartida por toda la casa.
 // Pega aquí el bloque firebaseConfig de tu proyecto y los dos celulares se conectan solos.
-const FIREBASE_CONFIG = null;
+const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyAdBpiEdM776Dd7qMle5bOUTzD3Knr4rWI',
+  authDomain: 'super-en-casa-50327.firebaseapp.com',
+  projectId: 'super-en-casa-50327',
+  storageBucket: 'super-en-casa-50327.firebasestorage.app',
+  messagingSenderId: '797572610740',
+  appId: '1:797572610740:web:7809d6e231198b3e7cf5e1',
+};
 
 const BASE_STORES = ['Migros', 'Coop', 'Aldi', 'Denner'];
 const PALETTE = ['#A78BFA', '#7DD3FC', '#FFFFFF', '#C4B5FD', '#38BDF8', '#E0F4FF', '#8B5CF6', '#BAE6FD'];

@@ -21,7 +21,7 @@ Funciona en el navegador del celular (Android o iPhone) y se puede instalar como
 
 ## 2. Compartir en tiempo real (Firebase, gratis)
 
-Sin este paso la app funciona, pero cada celular tiene su propia lista.
+✅ Ya está configurado: proyecto `super-en-casa-50327`, base de datos en Zúrich, reglas publicadas y la configuración puesta en `app.js`. Lo de abajo solo sirve si algún día hay que rehacerlo.
 
 1. Entra en <https://console.firebase.google.com> con tu cuenta de Google → **Crear proyecto** (ej. `super-en-casa`). Google Analytics no hace falta.
 2. Menú **Compilación → Firestore Database → Crear base de datos** → ubicación `eur3 (Europe)` → modo **producción**.
