@@ -229,8 +229,22 @@ function render() {
 
   // carrito
   const cl = $('cartList'); cl.innerHTML = '';
-  cart.forEach((it) => {
-    const li = el('li', 'item');
+  // primero lo que falta coger, abajo lo que ya está en la mano
+  const ordenado = [...cart].sort((a, b) => (a.enMano ? 1 : 0) - (b.enMano ? 1 : 0));
+  const enMano = cart.filter((i) => i.enMano).length;
+  $('handCount').classList.toggle('hidden', !cart.length);
+  $('handCount').innerHTML = enMano === cart.length
+    ? `<b>✔ Todo en la mano</b> (${cart.length})`
+    : `<b>Faltan ${cart.length - enMano}</b> de ${cart.length} · ${enMano} en la mano`;
+  $('handCount').classList.toggle('done', !!cart.length && enMano === cart.length);
+  ordenado.forEach((it) => {
+    const li = el('li', 'item' + (it.enMano ? ' en-mano' : ''));
+    const chk = el('button', 'check' + (it.enMano ? ' on' : '')); chk.type = 'button';
+    chk.setAttribute('role', 'checkbox'); chk.setAttribute('aria-checked', !!it.enMano);
+    chk.setAttribute('aria-label', `${it.name}: ${it.enMano ? 'ya lo tengo en la mano' : 'me falta'}`);
+    chk.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>';
+    chk.onclick = () => DB.updateItem(it.id, { enMano: !it.enMano });
+    li.appendChild(chk);
     li.appendChild(el('div', 'qty', `${it.qty || 1}×`));
     const info = el('button', 'info'); info.type = 'button';
     info.appendChild(el('span', 'name', it.name));
@@ -239,7 +253,7 @@ function render() {
     li.appendChild(info);
     li.appendChild(el('span', 'price', fmt((it.price || 0) * (it.qty || 1))));
     const back = el('button', 'del', '↩'); back.setAttribute('aria-label', `Devolver ${it.name} a la lista`);
-    back.onclick = () => DB.updateItem(it.id, { status: 'pendiente', price: null, boughtBy: null });
+    back.onclick = () => DB.updateItem(it.id, { status: 'pendiente', price: null, boughtBy: null, enMano: false });
     li.appendChild(back);
     cl.appendChild(li);
   });

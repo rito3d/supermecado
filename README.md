@@ -8,6 +8,7 @@ Lista de compras compartida para dos personas, en tiempo real.
 - Si un producto no tiene etiqueta, tocas su nombre y escribes el precio a mano (por ejemplo, después de preguntar en caja).
 - Con **+** pides una unidad más; tocando la cantidad (2×) quitas una.
 - Pones cuánto dinero llevas (💰) y la app te avisa antes de añadir algo que te haría pasarte.
+- En el **carrito** marcas con ✔ lo que ya tienes en la mano; arriba sale cuántos faltan y los que faltan quedan primero.
 - Al pagar guardas la compra, y en el **historial** ves cuánto gastaron en el mes en cada súper.
 - Cada producto muestra quién lo añadió y quién lo compró.
 
