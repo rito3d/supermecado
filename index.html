@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -83,6 +83,7 @@
     <div id="tab-carrito" class="tab hidden">
       <div class="hand-count hidden" id="handCount" role="status"></div>
       <ul id="cartList" class="list"></ul>
+      <p class="hint center hidden" id="cartHint">← Desliza un producto a la izquierda para eliminarlo</p>
       <div id="cartEmpty" class="empty hidden">Aún no hay nada en el carrito.</div>
       <div class="cashbox" id="cashbox">
         <div class="cash-row"><span>Vas a pagar en <b id="cashStore"></b></span><b id="cashTotal"></b></div>
@@ -99,6 +100,7 @@
         <div class="legend" id="monthLegend"></div>
       </div>
       <ul id="historyList" class="list"></ul>
+      <p class="hint center hidden" id="historyHint">← Desliza una compra a la izquierda para borrarla</p>
       <div id="historyEmpty" class="empty hidden">Todavía no hay compras guardadas.</div>
       <button class="btn link" id="openSetup" style="width:100%;margin-top:16px">Ajustes: nombres, código de la casa y Firebase</button>
     </div>
@@ -158,6 +160,6 @@
 <div class="toast hidden" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
-<script src="app.js?v=6" defer></script>
+<script src="app.js?v=8" defer></script>
 </body>
 </html>

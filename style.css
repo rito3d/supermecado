@@ -79,6 +79,18 @@ main{padding:14px 14px 170px;max-width:560px;margin:0 auto}
 .hand-count b{color:#B45309}
 .hand-count.done b{color:#16A34A}
 .item .del{width:36px;height:44px;border:0;background:none;color:#9B94BF;font-size:20px}
+.swipe-row{position:relative;border-radius:18px;overflow:hidden;list-style:none}
+.swipe-row>.item{position:relative;z-index:1;touch-action:pan-y;will-change:transform}
+.swipe-row.saliendo{animation:salir .28s ease forwards}
+@keyframes salir{to{opacity:0;transform:translateX(-30%);max-height:0;margin:0}}
+.swipe-del{position:absolute;right:0;top:0;bottom:0;width:104px;opacity:0;transition:opacity .15s;border-radius:0 18px 18px 0;border:0;background:#DC2626;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;font-weight:700}
+.swipe-row.moviendo .swipe-del,.swipe-row.abierta .swipe-del,.swipe-row:has(.pista) .swipe-del{opacity:1}
+.swipe-row.moviendo,.swipe-row.abierta{background:#DC2626}
+.compare{display:block;font-size:12px;font-weight:600;color:#15803D;margin-top:1px;white-space:normal}
+.compare.caro{color:#B45309}
+.item.pista{animation:pista 1.1s ease .1s 1}
+@keyframes pista{0%,100%{transform:translateX(0)}35%,55%{transform:translateX(-72px)}}
+@media (prefers-reduced-motion:reduce){.item.pista{animation:none}.swipe-row.saliendo{animation:none;opacity:0}}
 .empty{text-align:center;color:var(--suave);padding:30px 0}
 
 .cashbox{margin-top:16px;background:var(--morado-osc);color:#fff;border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:12px}

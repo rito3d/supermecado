@@ -9,6 +9,8 @@ Lista de compras compartida para dos personas, en tiempo real.
 - Con **+** pides una unidad más; tocando la cantidad (2×) quitas una.
 - Pones cuánto dinero llevas (💰) y la app te avisa antes de añadir algo que te haría pasarte.
 - En el **carrito** marcas con ✔ lo que ya tienes en la mano; arriba sale cuántos faltan y los que faltan quedan primero.
+- **Eliminar deslizando:** en el carrito y en el historial, desliza una fila a la izquierda y toca **Eliminar**.
+- **Comparar precios:** con lo que ya compraron antes, la app avisa en letra pequeña si un producto salió más barato en otro súper («💡 Más barato en Aldi: 1.95»).
 - Al pagar guardas la compra, y en el **historial** ves cuánto gastaron en el mes en cada súper.
 - Cada producto muestra quién lo añadió y quién lo compró.
 

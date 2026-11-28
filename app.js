@@ -105,6 +105,10 @@ const DB = {
     if (this.mode === 'firebase') return this.root.collection('items').doc(id).delete().catch(syncErr);
     state.items = state.items.filter((i) => i.id !== id); this.saveLocal(); render();
   },
+  deletePurchase(id) {
+    if (this.mode === 'firebase') return this.root.collection('compras').doc(id).delete().catch(syncErr);
+    state.purchases = state.purchases.filter((p) => p.id !== id); this.saveLocal(); render();
+  },
   async checkout(purchase, ids) {
     if (this.mode === 'firebase') {
       const b = this.fs.batch();
@@ -161,6 +165,32 @@ function parseFbConfig(raw) {
   const o = JSON.parse(t); if (!o.projectId || !o.apiKey) throw 0; return o;
 }
 
+/* ---------- Comparar precios entre supermercados ----------
+   Usa lo que ustedes mismos pagaron: último precio de cada producto en cada tienda
+   (compras guardadas en el historial y productos que hoy están en el carrito). */
+const norm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+function preciosConocidos() {
+  const m = {};   // nombre → tienda → {precio, fecha}
+  const poner = (name, store, price, date) => {
+    if (!store || !(price > 0)) return; const k = norm(name); if (!k) return;
+    const t = (m[k] = m[k] || {}); if (!t[store] || t[store].fecha <= date) t[store] = { precio: Number(price), fecha: date };
+  };
+  [...state.purchases].sort((a, b) => a.date - b.date).forEach((p) => (p.items || []).forEach((i) => poner(i.name, p.store, i.price, p.date)));
+  state.items.filter((i) => i.status === 'carrito').forEach((i) => poner(i.name, i.store, i.price, Date.now()));
+  return m;
+}
+// Texto corto: dónde está más barato que aquí (o dónde lo compraron antes)
+function comparar(it, precios, tiendaActual, precioAqui) {
+  const t = precios[norm(it.name)]; if (!t) return null;
+  const otras = Object.entries(t).filter(([s]) => s !== tiendaActual).sort((a, b) => a[1].precio - b[1].precio);
+  if (!otras.length) return null;
+  const [s, { precio }] = otras[0];
+  const aqui = precioAqui || (t[tiendaActual] && t[tiendaActual].precio);
+  if (aqui && precio < aqui - 0.004) return { txt: `💡 Más barato en ${s}: ${fmt(precio)} (−${fmt(aqui - precio)})`, caro: true };
+  if (aqui) return null;   // aquí ya es igual o más barato
+  return { txt: `💡 Último precio: ${otras.slice(0, 2).map(([s2, v]) => `${s2} ${fmt(v.precio)}`).join(' · ')}`, caro: false };
+}
+
 /* ---------- Render ---------- */
 function render() {
   const cart = state.items.filter((i) => i.status === 'carrito');
@@ -200,6 +230,7 @@ function render() {
     $('budgetLeft').textContent = total > budget ? `Te pasas CHF ${fmt(total - budget)}` : `Te quedan CHF ${fmt(budget - total)}`;
   }
 
+  const precios = preciosConocidos();
   // lista pendiente
   const pl = $('pendingList'); pl.innerHTML = '';
   pending.forEach((it) => {
@@ -211,6 +242,7 @@ function render() {
     const info = el('button', 'info'); info.type = 'button';
     info.appendChild(el('span', 'name', it.name));
     info.appendChild(el('span', 'meta', `Añadido por ${it.addedBy || '—'}`));
+    const cmpL = comparar(it, precios, store, 0); if (cmpL) info.appendChild(el('span', 'compare' + (cmpL.caro ? ' caro' : ''), cmpL.txt));
     info.onclick = () => openSheet({ listId: it.id, name: it.name, qty: it.qty || 1, price: '' });
     li.appendChild(info);
     const plus = el('button', 'plus', '+'); plus.setAttribute('aria-label', `Uno más de ${it.name}`);
@@ -238,7 +270,7 @@ function render() {
     : `<b>Faltan ${cart.length - enMano}</b> de ${cart.length} · ${enMano} en la mano`;
   $('handCount').classList.toggle('done', !!cart.length && enMano === cart.length);
   ordenado.forEach((it) => {
-    const li = el('li', 'item' + (it.enMano ? ' en-mano' : ''));
+    const li = el('div', 'item' + (it.enMano ? ' en-mano' : ''));
     const chk = el('button', 'check' + (it.enMano ? ' on' : '')); chk.type = 'button';
     chk.setAttribute('role', 'checkbox'); chk.setAttribute('aria-checked', !!it.enMano);
     chk.setAttribute('aria-label', `${it.name}: ${it.enMano ? 'ya lo tengo en la mano' : 'me falta'}`);
@@ -249,15 +281,18 @@ function render() {
     const info = el('button', 'info'); info.type = 'button';
     info.appendChild(el('span', 'name', it.name));
     info.appendChild(el('span', 'meta', `${fmt(it.price)} c/u · ${it.boughtBy || ''}`));
+    const cmpC = comparar(it, precios, it.store || store, Number(it.price)); if (cmpC) info.appendChild(el('span', 'compare caro', cmpC.txt));
     info.onclick = () => openSheet({ editId: it.id, name: it.name, price: it.price, qty: it.qty });
     li.appendChild(info);
     li.appendChild(el('span', 'price', fmt((it.price || 0) * (it.qty || 1))));
     const back = el('button', 'del', '↩'); back.setAttribute('aria-label', `Devolver ${it.name} a la lista`);
     back.onclick = () => DB.updateItem(it.id, { status: 'pendiente', price: null, boughtBy: null, enMano: false });
     li.appendChild(back);
-    cl.appendChild(li);
+    cl.appendChild(swipeRow(li, `Quitar ${it.name}`, () => { DB.deleteItem(it.id); toast(`«${it.name}» eliminado`); }));
   });
   $('cartEmpty').classList.toggle('hidden', cart.length > 0);
+  $('cartHint').classList.toggle('hidden', !cart.length);
+  if (state.tab === 'carrito') pista('cartList');
   $('cashbox').classList.toggle('hidden', cart.length === 0);
   $('cashStore').textContent = store; $('cashTotal').textContent = 'CHF ' + fmt(total);
 
@@ -280,7 +315,7 @@ function renderHistory() {
   });
   const hl = $('historyList'); hl.innerHTML = '';
   state.purchases.forEach((p) => {
-    const li = el('li', 'item' + (storesInUse().indexOf(p.store) % 2 ? '' : ' alt'));
+    const li = el('div', 'item' + (storesInUse().indexOf(p.store) % 2 ? '' : ' alt'));
     li.appendChild(el('div', 'qty', p.store[0]));
     const info = el('div', 'info');
     info.appendChild(el('span', 'name', p.store));
@@ -289,9 +324,50 @@ function renderHistory() {
     info.appendChild(el('span', 'meta', `${d.toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' })} · ${n} ${n === 1 ? 'producto' : 'productos'} · ${p.buyer}`));
     li.appendChild(info);
     li.appendChild(el('span', 'price', fmt(p.total)));
-    hl.appendChild(li);
+    hl.appendChild(swipeRow(li, `Borrar compra de ${p.store} (CHF ${fmt(p.total)})`, () => {
+      if (!confirm(`¿Borrar del historial la compra en ${p.store} de CHF ${fmt(p.total)}?`)) return false;
+      DB.deletePurchase(p.id); toast('Compra borrada del historial');
+    }));
   });
   $('historyEmpty').classList.toggle('hidden', state.purchases.length > 0);
+  $('historyHint').classList.toggle('hidden', !state.purchases.length);
+  pista('historyList');
+}
+
+/* ---------- Filas deslizables: arrastrar a la izquierda muestra «Eliminar» ---------- */
+let filaAbierta = null;
+function swipeRow(content, label, onDelete) {
+  const row = el('li', 'swipe-row');
+  const del = el('button', 'swipe-del'); del.type = 'button'; del.setAttribute('aria-label', label);
+  del.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg><span>Eliminar</span>';
+  const ABIERTA = -104;
+  const mover = (x, anim) => { content.style.transition = anim ? 'transform .22s ease' : 'none'; content.style.transform = `translateX(${x}px)`; };
+  const cerrar = () => { mover(0, true); row.classList.remove('abierta'); if (filaAbierta === cerrar) filaAbierta = null; };
+  const abrir = () => { if (filaAbierta && filaAbierta !== cerrar) filaAbierta(); mover(ABIERTA, true); row.classList.add('abierta'); filaAbierta = cerrar; };
+  del.onclick = () => { if (onDelete() === false) cerrar(); else row.classList.add('saliendo'); };
+  let x0 = 0, y0 = 0, dx = 0, base = 0, modo = null;
+  content.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; dx = 0; modo = null; base = row.classList.contains('abierta') ? ABIERTA : 0; });
+  content.addEventListener('pointermove', (e) => {
+    if (e.buttons === 0 && e.pointerType === 'mouse') return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!modo) { if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) { modo = 'h'; content.setPointerCapture(e.pointerId); } else if (Math.abs(my) > 8) modo = 'v'; }
+    if (modo !== 'h') return;
+    row.classList.add('moviendo'); dx = mx; mover(Math.min(0, Math.max(ABIERTA * 1.6, base + dx)), false);
+  });
+  const soltar = () => { if (modo !== 'h') return; modo = 'fin'; row.classList.remove('moviendo'); (base + dx < ABIERTA / 2) ? abrir() : cerrar(); };
+  content.addEventListener('pointerup', soltar); content.addEventListener('pointercancel', soltar);
+  // un deslizamiento no debe contar como toque en los botones de la fila
+  content.addEventListener('click', (e) => { if (modo === 'fin' || (row.classList.contains('abierta') && !e.target.closest('.check'))) { e.stopPropagation(); e.preventDefault(); if (modo !== 'fin') cerrar(); modo = null; } }, true);
+  row.append(del, content);
+  return row;
+}
+document.addEventListener('pointerdown', (e) => { if (filaAbierta && !e.target.closest('.swipe-row.abierta')) filaAbierta(); });
+// pequeña animación para enseñar que se puede deslizar (las primeras veces)
+function pista(listId) {
+  const k = 'super.pista.' + listId, n = LS.get(k, 0), first = document.querySelector(`#${listId} .swipe-row .item`);
+  if (!first || n >= 3 || pista[listId]) return;
+  pista[listId] = true; LS.set(k, n + 1);
+  setTimeout(() => first.classList.add('pista'), 400);
 }
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -397,11 +473,13 @@ function updateAddLabel() {
   const nuevo = cartTotal(sheetCtx.editId) + p * q, budget = Number(state.home.budget) || 0, b = $('budgetHint');
   b.className = 'budget-hint';
   if (!p) { b.textContent = budget ? `Tienes CHF ${fmt(budget - cartTotal(sheetCtx.editId))} disponibles` : ''; return; }
-  if (!budget) { b.textContent = `Total quedaría en CHF ${fmt(nuevo)}`; return; }
-  if (nuevo > budget) { b.classList.add('over'); b.textContent = `⚠ Con esto te pasas CHF ${fmt(nuevo - budget)} (total CHF ${fmt(nuevo)} de ${fmt(budget)})`; }
+  if (!budget) b.textContent = `Total quedaría en CHF ${fmt(nuevo)}`;
+  else if (nuevo > budget) { b.classList.add('over'); b.textContent = `⚠ Con esto te pasas CHF ${fmt(nuevo - budget)} (total CHF ${fmt(nuevo)} de ${fmt(budget)})`; }
   else b.textContent = `Total quedaría en CHF ${fmt(nuevo)} · te quedan CHF ${fmt(budget - nuevo)}`;
+  const c = comparar({ name: $('pName').value }, preciosConocidos(), state.home.store, p);
+  if (c && c.caro) b.textContent += ` · ${c.txt}`;
 }
-$('pPrice').oninput = updateAddLabel; $('pQty').oninput = updateAddLabel;
+$('pPrice').oninput = updateAddLabel; $('pQty').oninput = updateAddLabel; $('pName').oninput = updateAddLabel;
 $('qMinus').onclick = () => { $('pQty').value = Math.max(1, (parseInt($('pQty').value) || 1) - 1); updateAddLabel(); };
 $('qPlus').onclick = () => { $('pQty').value = (parseInt($('pQty').value) || 1) + 1; updateAddLabel(); };
 $('sheetCancel').onclick = closeSheet;
@@ -437,7 +515,7 @@ $('payBtn').onclick = () => {
   if (!confirm(`¿Guardar la compra en ${state.home.store} por CHF ${fmt(total)}?`)) return;
   DB.checkout({
     store: state.home.store, total: Math.round(total * 100) / 100, buyer: me(), date: Date.now(),
-    items: cart.map((i) => ({ name: i.name, qty: i.qty || 1, price: i.price })),
+    items: cart.map((i) => ({ name: i.name, qty: i.qty || 1, price: i.price })),  // sirve también para comparar precios
   }, cart.map((i) => i.id));
   toast('Compra guardada en el historial');
   setTab('historial');
@@ -447,6 +525,7 @@ function setTab(t) {
   state.tab = t;
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
   ['lista', 'carrito', 'historial'].forEach((x) => $('tab-' + x).classList.toggle('hidden', x !== t));
+  if (t === 'carrito') pista('cartList'); if (t === 'historial') pista('historyList');
   window.scrollTo(0, 0);
 }
 $('budgetChip').onclick = () => $('openSettings').onclick();
