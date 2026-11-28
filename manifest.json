@@ -1,0 +1,10 @@
+{
+  "name": "Súper en casa",
+  "short_name": "Súper",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F4F1FD",
+  "theme_color": "#5B2FD6",
+  "lang": "es",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

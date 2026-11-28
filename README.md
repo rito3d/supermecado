@@ -1,0 +1,55 @@
+# Súper en casa 🛒
+
+Lista de compras compartida para dos personas, en tiempo real.
+
+- Uno escribe la lista en casa y el otro la ve al momento en su celular (y al revés).
+- En la tienda tocas un producto de la lista (por ejemplo, la leche), le tomas foto a la etiqueta y la app lee el **precio** (y el nombre si no estaba en la lista).
+- Arriba siempre ves el **total que vas a pagar en caja** y en qué súper estás: **Migros, Coop o Aldi**.
+- Puedes poner un presupuesto y ver cuánto te queda.
+- Al pagar guardas la compra, y en el **historial** ves cuánto gastaron en el mes en cada súper.
+- Cada producto muestra quién lo añadió y quién lo compró.
+
+Funciona en el navegador del celular (Android o iPhone) y se puede instalar como app desde el menú del navegador → "Añadir a pantalla de inicio".
+
+---
+
+## 1. Publicar la app (GitHub Pages)
+
+1. En el repositorio entra en **Settings → Pages**.
+2. En *Source* elige **Deploy from a branch**, rama **main**, carpeta **/ (root)** → **Save**.
+3. Al cabo de un minuto la app queda en `https://rito3d.github.io/supermecado/`.
+
+## 2. Compartir en tiempo real (Firebase, gratis)
+
+Sin este paso la app funciona, pero cada celular tiene su propia lista.
+
+1. Entra en <https://console.firebase.google.com> con tu cuenta de Google → **Crear proyecto** (ej. `super-en-casa`). Google Analytics no hace falta.
+2. Menú **Compilación → Firestore Database → Crear base de datos** → ubicación `eur3 (Europe)` → modo **producción**.
+3. En la pestaña **Reglas** pega el contenido del archivo [`firestore.rules`](firestore.rules) de este repositorio y pulsa **Publicar**.
+4. Vuelve a **Configuración del proyecto** (el engranaje) → **Tus apps** → icono **`</>`** (Web) → ponle un nombre → **Registrar app**.
+5. Copia el bloque `const firebaseConfig = { ... }` que aparece.
+
+## 3. Configurar los dos celulares
+
+En cada celular abre la app y completa:
+
+| Campo | Qué poner |
+|---|---|
+| Tu nombre / Nombre de tu esposa | Los mismos dos nombres en los dos celulares |
+| Código de la casa | El **mismo** en los dos, mínimo 8 caracteres, difícil de adivinar (ej. `casa-tobies-7k3p`) |
+| Sincronizar (Firebase) | Pega el bloque `firebaseConfig` copiado |
+| ¿Quién usa este celular? | Cada uno elige su nombre |
+
+Arriba verás **● En vivo con …** cuando está conectado.
+
+Los ajustes se cambian desde la pestaña **Historial → Ajustes**. El engranaje de arriba sirve para poner el presupuesto.
+
+## Cómo funciona el escaneo
+
+La lectura se hace en el mismo celular con [Tesseract.js](https://github.com/naptha/tesseract.js) (alemán y francés). La primera vez descarga los idiomas, así que tarda unos segundos más. Toma la foto de cerca, con la etiqueta recta y bien iluminada. Siempre puedes corregir el nombre o el precio antes de añadirlo.
+
+## Archivos
+
+- `index.html`, `style.css`, `app.js`: la app.
+- `sw.js`, `manifest.json`, `icon.svg`: para instalarla y que abra aunque haya poca señal.
+- `firestore.rules`: reglas de seguridad para Firebase.

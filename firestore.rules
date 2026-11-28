@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Cualquiera que conozca el código de la casa puede leer y escribir esa casa.
+    // Usa un código difícil de adivinar (ej. casa-tobies-7k3p).
+    match /casas/{casa}/{document=**} {
+      allow read, write: if casa.size() >= 8;
+    }
+    match /casas/{casa} {
+      allow read, write: if casa.size() >= 8;
+    }
+  }
+}
