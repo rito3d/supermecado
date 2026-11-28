@@ -1,8 +1,15 @@
 /* Súper en casa — lista compartida + escaneo de precios + total en caja */
 'use strict';
 
-const STORES = ['Migros', 'Coop', 'Aldi'];
-const STORE_COLORS = { Migros: '#A78BFA', Coop: '#7DD3FC', Aldi: '#FFFFFF' };
+// Configuración de Firebase compartida por toda la casa.
+// Pega aquí el bloque firebaseConfig de tu proyecto y los dos celulares se conectan solos.
+const FIREBASE_CONFIG = null;
+
+const BASE_STORES = ['Migros', 'Coop', 'Aldi', 'Denner'];
+const PALETTE = ['#A78BFA', '#7DD3FC', '#FFFFFF', '#C4B5FD', '#38BDF8', '#E0F4FF', '#8B5CF6', '#BAE6FD'];
+const allStores = () => [...BASE_STORES, ...((state.home.customStores) || []).filter((x) => !BASE_STORES.includes(x))];
+const storesInUse = () => { const a = allStores(); state.purchases.forEach((p) => { if (p.store && !a.includes(p.store)) a.push(p.store); }); return a; };
+const storeColor = (s) => PALETTE[Math.max(0, storesInUse().indexOf(s)) % PALETTE.length];
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2);
 const LS = {
@@ -27,7 +34,7 @@ const DB = {
   mode: 'local', fs: null, root: null, listeners: [],
 
   async init() {
-    const { fb, code } = state.cfg;
+    const { code } = state.cfg; const fb = state.cfg.fb || FIREBASE_CONFIG;
     if (fb && fb.projectId) {
       try {
         await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
@@ -123,6 +130,7 @@ function showSetup() {
       $('whoChoice').appendChild(b);
     });
   };
+  document.querySelector('#setup details').classList.toggle('hidden', !!FIREBASE_CONFIG);
   $('name1').oninput = drawWho; $('name2').oninput = drawWho; drawWho();
   $('setupSave').onclick = () => {
     const name1 = $('name1').value.trim(), name2 = $('name2').value.trim();
@@ -132,7 +140,7 @@ function showSetup() {
     if (raw) {
       try { fb = parseFbConfig(raw); } catch { return toast('La configuración de Firebase no es válida.'); }
     }
-    if (fb && code.length < 8) return toast('Con Firebase, el código de la casa debe tener al menos 8 letras o números.');
+    if ((fb || FIREBASE_CONFIG) && code.length < 8) return toast('Con Firebase, el código de la casa debe tener al menos 8 letras o números.');
     state.cfg = { name1, name2, code, fb, me: who };
     LS.set('super.cfg', state.cfg);
     location.reload();
@@ -160,11 +168,19 @@ function render() {
 
   // tiendas
   const st = $('stores'); st.innerHTML = '';
-  STORES.forEach((s) => {
+  allStores().forEach((s) => {
     const b = document.createElement('button'); b.textContent = s; b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', s === store); b.onclick = () => DB.setHome({ store: s });
     st.appendChild(b);
   });
+  const other = document.createElement('button'); other.textContent = '+ Otra'; other.className = 'add-store';
+  other.onclick = () => {
+    const n = (prompt('Nombre de la tienda (ej. Lidl, Volg, Manor…):') || '').trim().slice(0, 20);
+    if (!n) return;
+    const list = (state.home.customStores || []).filter((x) => x.toLowerCase() !== n.toLowerCase());
+    DB.setHome({ customStores: [...list, n], store: n });
+  };
+  st.appendChild(other);
 
   // presupuesto
   const budget = Number(state.home.budget) || 0;
@@ -227,21 +243,22 @@ function renderHistory() {
   $('monthLabel').textContent = 'Gastado este mes · ' + now.toLocaleDateString('es', { month: 'long', year: 'numeric' });
   $('monthTotal').innerHTML = `<span class="cur">CHF</span> ${fmt(sum)}`;
   const split = $('monthSplit'), leg = $('monthLegend'); split.innerHTML = ''; leg.innerHTML = '';
-  STORES.forEach((s) => {
+  storesInUse().forEach((s) => {
     const v = month.filter((p) => p.store === s).reduce((a, p) => a + (p.total || 0), 0);
-    if (v > 0) { const d = el('div'); d.style.flex = v; d.style.background = STORE_COLORS[s]; split.appendChild(d); }
-    const sp = el('span'); const i = el('i'); i.style.background = STORE_COLORS[s];
+    if (v <= 0 && !BASE_STORES.includes(s)) return;
+    if (v > 0) { const d = el('div'); d.style.flex = v; d.style.background = storeColor(s); split.appendChild(d); }
+    const sp = el('span'); const i = el('i'); i.style.background = storeColor(s);
     sp.appendChild(i); sp.appendChild(document.createTextNode(`${s} ${fmt(v)}`)); leg.appendChild(sp);
   });
   const hl = $('historyList'); hl.innerHTML = '';
   state.purchases.forEach((p) => {
-    const li = el('li', 'item' + (p.store === 'Migros' ? ' alt' : ''));
+    const li = el('li', 'item' + (storesInUse().indexOf(p.store) % 2 ? '' : ' alt'));
     li.appendChild(el('div', 'qty', p.store[0]));
     const info = el('div', 'info');
     info.appendChild(el('span', 'name', p.store));
     const d = new Date(p.date);
     const n = (p.items || []).reduce((a, i) => a + (i.qty || 1), 0);
-    info.appendChild(el('span', 'meta', `${d.toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' })} · ${n} productos · ${p.buyer}`));
+    info.appendChild(el('span', 'meta', `${d.toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' })} · ${n} ${n === 1 ? 'producto' : 'productos'} · ${p.buyer}`));
     li.appendChild(info);
     li.appendChild(el('span', 'price', fmt(p.total)));
     hl.appendChild(li);

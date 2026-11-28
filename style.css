@@ -39,8 +39,10 @@ summary{font-weight:600;cursor:pointer}
 .top-row{display:flex;justify-content:space-between;align-items:flex-start}
 .total-big{font-family:'Space Grotesk',sans-serif;font-size:40px;font-weight:700;line-height:1.05}
 .total-big .cur{font-size:22px;color:var(--celeste)}
-.stores{display:flex;gap:8px}
-.stores button{flex:1;height:40px;border-radius:999px;border:0;background:rgba(255,255,255,.16);color:#fff;font-weight:600;font-size:14px}
+.stores{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -18px;padding:0 18px}
+.stores::-webkit-scrollbar{display:none}
+.stores button{flex:1 0 auto;min-width:84px;padding:0 14px;height:40px;border-radius:999px;border:0;background:rgba(255,255,255,.16);color:#fff;font-weight:600;font-size:14px}
+.stores button.add-store{background:transparent;border:2px dashed rgba(255,255,255,.4)}
 .stores button[aria-checked=true]{background:var(--celeste);color:var(--morado-osc)}
 .bar{height:8px;border-radius:4px;background:rgba(255,255,255,.22);overflow:hidden}
 .bar div{height:8px;background:var(--celeste);width:0;transition:width .3s}

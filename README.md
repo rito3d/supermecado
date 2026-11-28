@@ -4,7 +4,7 @@ Lista de compras compartida para dos personas, en tiempo real.
 
 - Uno escribe la lista en casa y el otro la ve al momento en su celular (y al revés).
 - En la tienda tocas un producto de la lista (por ejemplo, la leche), le tomas foto a la etiqueta y la app lee el **precio** (y el nombre si no estaba en la lista).
-- Arriba siempre ves el **total que vas a pagar en caja** y en qué súper estás: **Migros, Coop o Aldi**.
+- Arriba siempre ves el **total que vas a pagar en caja** y en qué súper estás: **Migros, Coop, Aldi, Denner** o cualquier otra tienda que añadas con **+ Otra**.
 - Puedes poner un presupuesto y ver cuánto te queda.
 - Al pagar guardas la compra, y en el **historial** ves cuánto gastaron en el mes en cada súper.
 - Cada producto muestra quién lo añadió y quién lo compró.
@@ -27,7 +27,7 @@ Sin este paso la app funciona, pero cada celular tiene su propia lista.
 2. Menú **Compilación → Firestore Database → Crear base de datos** → ubicación `eur3 (Europe)` → modo **producción**.
 3. En la pestaña **Reglas** pega el contenido del archivo [`firestore.rules`](firestore.rules) de este repositorio y pulsa **Publicar**.
 4. Vuelve a **Configuración del proyecto** (el engranaje) → **Tus apps** → icono **`</>`** (Web) → ponle un nombre → **Registrar app**.
-5. Copia el bloque `const firebaseConfig = { ... }` que aparece.
+5. Copia el bloque `const firebaseConfig = { ... }` que aparece y pégalo en `app.js`, en la línea `const FIREBASE_CONFIG = null;` (en lugar de `null`). Así los dos celulares se conectan solos y no hay que pegarlo en la app.
 
 ## 3. Configurar los dos celulares
 
@@ -37,7 +37,6 @@ En cada celular abre la app y completa:
 |---|---|
 | Tu nombre / Nombre de tu esposa | Los mismos dos nombres en los dos celulares |
 | Código de la casa | El **mismo** en los dos, mínimo 8 caracteres, difícil de adivinar (ej. `casa-tobies-7k3p`) |
-| Sincronizar (Firebase) | Pega el bloque `firebaseConfig` copiado |
 | ¿Quién usa este celular? | Cada uno elige su nombre |
 
 Arriba verás **● En vivo con …** cuando está conectado.
