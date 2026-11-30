@@ -386,11 +386,7 @@ $('camera').addEventListener('change', async (e) => {
   try {
     const res = await readLabel(img.canvas);
     $('ocrStatus').textContent = res.price ? 'Precio encontrado. Revisa y confirma.' : 'No encontré el precio, escríbelo a mano.';
-    if (res.price && !$('pPrice').value) $('pPrice').value = res.price;
-    if (res.name) {
-      if (!$('pName').value) $('pName').value = res.name;
-      else { const c = $('ocrNameChip'); c.textContent = `Usar «${res.name}»`; c.classList.remove('hidden'); c.onclick = () => { $('pName').value = res.name; c.classList.add('hidden'); updateAddLabel(); }; }
-    }
+    if (res.price) $('pPrice').value = res.price;
   } catch (err) {
     console.error(err); $('ocrStatus').textContent = 'No se pudo leer la foto. Escribe el precio a mano.';
   }
@@ -416,71 +412,34 @@ function downscale(file, max) {
 }
 
 let worker = null;
+// Solo lee números: el precio es el número con decimales escrito más grande en la foto
 async function readLabel(canvas) {
   if (!window.Tesseract) throw new Error('OCR no cargado');
-  $('ocrStatus').textContent = 'Leyendo la etiqueta… (la primera vez tarda un poco)';
-  if (!worker) worker = await Tesseract.createWorker(['deu', 'fra']);
-  // 1.ª lectura: todo el texto (nombre del producto y números)
-  await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' });
-  const { data } = await worker.recognize(canvas);
-  // 2.ª lectura: solo números, buscando texto suelto (lee mejor el precio grande de las etiquetas)
-  let nums = null;
-  try {
-    $('ocrStatus').textContent = 'Buscando el precio…';
-    await worker.setParameters({ tessedit_char_whitelist: '0123456789.,-', tessedit_pageseg_mode: '11' });
-    nums = (await worker.recognize(canvas)).data;
-  } catch (e) { console.warn(e); }
-  await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' }).catch(() => {});
-  return parseLabel(data, nums);
+  $('ocrStatus').textContent = 'Leyendo el precio… (la primera vez tarda un poco)';
+  if (!worker) worker = await Tesseract.createWorker('eng');
+  await worker.setParameters({ tessedit_char_whitelist: '0123456789.,-', tessedit_pageseg_mode: '11' });
+  let price = parsePrice((await worker.recognize(canvas)).data);
+  if (!price) {   // segundo intento leyendo la foto como bloque de texto
+    await worker.setParameters({ tessedit_char_whitelist: '0123456789.,-', tessedit_pageseg_mode: '3' });
+    price = parsePrice((await worker.recognize(canvas)).data);
+  }
+  return { price };
 }
 
-// Letras que el OCR confunde con números en los precios grandes
-const OCR_DIGITO = { O: '0', o: '0', D: '0', Q: '0', U: '0', l: '1', I: '1', i: '1', '|': '1', '!': '1', Z: '2', z: '2', S: '5', s: '5', G: '6', b: '6', T: '7', B: '8', g: '9' };
-// Precio por 100 g, por kg, por litro… (no es el precio a pagar)
-const PRECIO_UNIDAD = /(\d\s*(g|kg|ml|cl|l|st|stk|pce|pc)\b|100\s*g|=|\bpro\b|\bpar\b|\bje\b|\/\s*(kg|l|100))/i;
-
-// Busca el precio (el número escrito más grande, que no sea precio por 100 g / kg) y un nombre probable
-function parseLabel(data, nums) {
-  const cands = [];
-  const revisar = (words, soloNumeros) => (words || []).forEach((w) => {
-    const raw = (w.text || '').trim();
-    if (!raw || /[()=\/]/.test(raw)) return;                       // «(100g = 0.39)», «1kg/…»
-    const linea = (w.line && w.line.text) || '';
-    if (PRECIO_UNIDAD.test(linea) && !soloNumeros) return;
-    const t = raw.replace(/^(CHF|Fr\.?)/i, '').replace(/[A-Za-z|!]/g, (c) => OCR_DIGITO[c] || '').replace(/[·:'´`]/g, '.');
-    const h = w.bbox.y1 - w.bbox.y0;
-    let v = null, m;
-    if ((m = t.match(/^(\d{1,3})[.,](\d{2})[.,-]?$/))) v = parseFloat(m[1] + '.' + m[2]);
-    else if ((m = t.match(/^(\d{1,3})[.,][-–—]$/))) v = parseFloat(m[1]);
-    else if ((m = t.match(/^(\d{1,3})(\d{2})$/))) v = parseFloat(m[1] + '.' + m[2]);   // punto no leído: «090» → 0.90
-    if (v == null || !(v > 0 && v < 1000)) return;
-    const sinPunto = !/[.,]/.test(t);
-    cands.push({ v, h: sinPunto ? h * 0.85 : h, sinPunto });
-  });
-  revisar(data.words, false);
-  if (nums) revisar(nums.words, true);
-  // descartar números pequeños que están junto a texto de precio por unidad
-  const unidades = new Set();
-  (data.lines || []).forEach((l) => { if (PRECIO_UNIDAD.test(l.text)) (l.text.match(/\d{1,3}[.,]\d{2}/g) || []).forEach((x) => unidades.add(x.replace(',', '.'))); });
+function parsePrice(data) {
   let best = null;
-  cands.forEach((c) => {
-    if (unidades.has(fmt(c.v)) && cands.some((o) => o.h > c.h * 1.5 && !unidades.has(fmt(o.v)))) return;
-    if (c.sinPunto && cands.some((o) => !o.sinPunto && o.h >= c.h * 0.8)) return;
-    if (!best || c.h > best.h) best = c;
+  (data.words || []).forEach((w) => {
+    const t = (w.text || '').trim();
+    const h = w.bbox.y1 - w.bbox.y0;
+    let v = null, m, sinPunto = false;
+    if ((m = t.match(/^(\d{1,3})[.,](\d{2})[.,-]?$/))) v = parseFloat(m[1] + '.' + m[2]);       // 0.90  12,95
+    else if ((m = t.match(/^(\d{1,3})[.,]-{1,2}$/))) v = parseFloat(m[1]);                       // 5.-
+    else if ((m = t.match(/^(\d{1,3})(\d{2})$/))) { v = parseFloat(m[1] + '.' + m[2]); sinPunto = true; }  // 090 (punto no leído)
+    if (v == null || !(v > 0 && v < 1000)) return;
+    const score = sinPunto ? h * 0.85 : h;   // si hay uno con punto casi igual de grande, gana ese
+    if (!best || score > best.score) best = { v, score };
   });
-
-  // nombre: la línea de texto más grande (normalmente arriba a la izquierda)
-  let name = '';
-  const lineas = (data.lines || [])
-    .map((l) => ({ t: l.text.trim(), h: l.bbox.y1 - l.bbox.y0, y: l.bbox.y0 }))
-    .filter((l) => (l.t.match(/[A-Za-zÀ-ÿ]/g) || []).length >= 4)
-    .filter((l) => !/(CHF|Aktion|Prix|Preis|Produit|Produkt|Herkunft|Provenance|Origine|Herstellung|Fabriqu|kg\s*=|100\s*g|pro\s|par\s)/i.test(l.t));
-  if (lineas.length) {
-    const top = lineas.sort((a, b) => (b.h - a.h) || (a.y - b.y))[0].t;
-    name = top.replace(/\d.*$/, '').replace(/[^\wÀ-ÿ%\s.,'-]/g, '').replace(/\s+/g, ' ').replace(/[\s.,-]+$/, '').trim().slice(0, 40);
-    if (name.replace(/[^A-Za-zÀ-ÿ]/g, '').length < 3) name = '';
-  }
-  return { price: best ? fmt(best.v) : '', name };
+  return best ? fmt(best.v) : '';
 }
 
 /* ---------- Hoja de confirmación ---------- */
