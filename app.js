@@ -436,7 +436,10 @@ function parsePrice(data) {
     else if ((m = t.match(/^(\d{1,3})[.,]-{1,2}$/))) v = parseFloat(m[1]);                       // 5.-
     else if ((m = t.match(/^(\d{1,3})(\d{2})$/))) { v = parseFloat(m[1] + '.' + m[2]); sinPunto = true; }  // 090 (punto no leído)
     if (v == null || !(v > 0 && v < 1000)) return;
-    const score = sinPunto ? h * 0.85 : h;   // si hay uno con punto casi igual de grande, gana ese
+    if (sinPunto && v < 0.1) return;          // «006» → 0.06: casi siempre ruido (códigos, verduras), no un precio
+    const ancho = w.bbox.x1 - w.bbox.x0;
+    if (ancho < h * 0.35 * t.length) return;  // recuadro demasiado alto para sus cifras: ruido del OCR
+    const score = sinPunto ? h * 0.6 : h;     // el número con punto gana salvo que el otro sea mucho más grande
     if (!best || score > best.score) best = { v, score };
   });
   return best ? fmt(best.v) : '';
