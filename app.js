@@ -168,27 +168,146 @@ function parseFbConfig(raw) {
 /* ---------- Comparar precios entre supermercados ----------
    Usa lo que ustedes mismos pagaron: último precio de cada producto en cada tienda
    (compras guardadas en el historial y productos que hoy están en el carrito). */
-const norm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+const norm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '');
 function preciosConocidos() {
   const m = {};   // nombre → tienda → {precio, fecha}
-  const poner = (name, store, price, date) => {
+  const poner = (name, store, price, date, units) => {
     if (!store || !(price > 0)) return; const k = norm(name); if (!k) return;
-    const t = (m[k] = m[k] || {}); if (!t[store] || t[store].fecha <= date) t[store] = { precio: Number(price), fecha: date };
+    const t = (m[k] = m[k] || {});
+    if (!t[store] || t[store].fecha <= date) t[store] = { precio: Number(price), fecha: date, unidades: Number(units) > 0 ? Number(units) : 0 };
   };
-  [...state.purchases].sort((a, b) => a.date - b.date).forEach((p) => (p.items || []).forEach((i) => poner(i.name, p.store, i.price, p.date)));
-  state.items.filter((i) => i.status === 'carrito').forEach((i) => poner(i.name, i.store, i.price, Date.now()));
+  [...state.purchases].sort((a, b) => a.date - b.date).forEach((p) => (p.items || []).forEach((i) => poner(i.name, p.store, i.price, p.date, i.units)));
+  state.items.filter((i) => i.status === 'carrito').forEach((i) => poner(i.name, i.store, i.price, Date.now(), i.units));
   return m;
 }
 // Texto corto: dónde está más barato que aquí (o dónde lo compraron antes)
-function comparar(it, precios, tiendaActual, precioAqui) {
+// Si se sabe cuántas unidades trae el paquete, compara por unidad (ej. caja de 6 vs caja de 10)
+const porUnidad = (v) => v.precio / v.unidades;
+function comparar(it, precios, tiendaActual, precioAqui, unidadesAqui) {
   const t = precios[norm(it.name)]; if (!t) return null;
   const otras = Object.entries(t).filter(([s]) => s !== tiendaActual).sort((a, b) => a[1].precio - b[1].precio);
   if (!otras.length) return null;
-  const [s, { precio }] = otras[0];
-  const aqui = precioAqui || (t[tiendaActual] && t[tiendaActual].precio);
-  if (aqui && precio < aqui - 0.004) return { txt: `💡 Más barato en ${s}: ${fmt(precio)} (−${fmt(aqui - precio)})`, caro: true };
-  if (aqui) return null;   // aquí ya es igual o más barato
-  return { txt: `💡 Último precio: ${otras.slice(0, 2).map(([s2, v]) => `${s2} ${fmt(v.precio)}`).join(' · ')}`, caro: false };
+  const actual = t[tiendaActual];
+  const aqui = precioAqui || (actual && actual.precio);
+  const uAqui = precioAqui ? Number(unidadesAqui) || 0 : (actual && actual.unidades) || 0;
+  if (aqui) {
+    const conU = uAqui ? otras.filter(([, v]) => v.unidades).sort((a, b) => porUnidad(a[1]) - porUnidad(b[1])) : [];
+    if (conU.length) {
+      const [s, v] = conU[0], pu = aqui / uAqui;
+      if (porUnidad(v) < pu - 0.004) return { txt: `💡 Por unidad, más barato en ${s}: ${fmt(porUnidad(v))} c/u (aquí ${fmt(pu)})`, caro: true };
+      return null;
+    }
+    const [s, { precio }] = otras[0];
+    if (precio < aqui - 0.004) return { txt: `💡 Más barato en ${s}: ${fmt(precio)} (−${fmt(aqui - precio)})`, caro: true };
+    return null;   // aquí ya es igual o más barato
+  }
+  return { txt: `💡 Último precio: ${otras.slice(0, 2).map(([s2, v]) => `${s2} ${fmt(v.precio)}${v.unidades ? ` (${v.unidades} u.)` : ''}`).join(' · ')}`, caro: false };
+}
+
+/* ---------- Tus productos: todo lo que alguna vez pusieron en la lista ---------- */
+function catalogo() {
+  const m = {};
+  const add = (name, n, ts) => {
+    const k = norm(name); if (!k) return;
+    const c = m[k] || (m[k] = { name, n: 0, ts: -1 }); c.n += n;
+    if (ts >= c.ts) { c.ts = ts; c.name = name; }
+  };
+  (state.home.productos || []).forEach((n) => add(n, 0, 0));
+  state.purchases.forEach((p) => (p.items || []).forEach((i) => add(i.name, 1, p.date)));
+  state.items.forEach((i) => add(i.name, 0, i.ts || 0));
+  const ocultos = new Set(state.home.ocultos || []);
+  return Object.entries(m).filter(([k]) => !ocultos.has(k)).map(([k, v]) => ({ k, ...v }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'es'));
+}
+function recordarProducto(name) {
+  const k = norm(name); if (!k) return;
+  const prods = state.home.productos || [], ocultos = state.home.ocultos || [];
+  const patch = {};
+  if (!prods.some((n) => norm(n) === k)) patch.productos = [...prods, name].slice(-400);
+  if (ocultos.includes(k)) patch.ocultos = ocultos.filter((x) => x !== k);
+  if (Object.keys(patch).length) DB.setHome(patch);
+}
+function anadirALista(name, qty) {
+  const k = norm(name);
+  const ya = state.items.find((i) => i.status !== 'carrito' && norm(i.name) === k);
+  if (ya) { const q = (ya.qty || 1) + qty; DB.updateItem(ya.id, { qty: q }); toast(`${ya.name}: ${q}`); }
+  else { DB.addItem({ name, qty, status: 'pendiente', addedBy: me(), price: null }); toast(`«${name}» añadido`); }
+  recordarProducto(name);
+}
+const notaDe = (name) => ((state.home.notas || {})[norm(name)] || '').trim();
+function guardarNota(name, text) {
+  const k = norm(name); if (!k) return;
+  const t = (text || '').trim().slice(0, 200);
+  if (((state.home.notas || {})[k] || '') === t) return;
+  DB.setHome({ notas: { ...(state.home.notas || {}), [k]: t } });
+}
+
+let editandoCatalogo = false, catalogoCompleto = false;
+function renderCatalog() {
+  const all = catalogo();
+  $('catalogBox').classList.toggle('hidden', !all.length);
+  $('listTitle').classList.toggle('hidden', !all.length);
+  const q = norm($('newItem').value);
+  const enLista = new Set(state.items.map((i) => norm(i.name)));
+  let lista = q ? all.filter((c) => c.k.includes(q)) : all;
+  const LIM = 16, sobran = lista.length - LIM;
+  if (!q && !catalogoCompleto && sobran > 0) lista = lista.slice(0, LIM);
+  const box = $('catalog'); box.innerHTML = ''; box.classList.toggle('editing', editandoCatalogo);
+  lista.forEach((c) => {
+    const dentro = enLista.has(c.k);
+    const b = el('button', dentro && !editandoCatalogo ? 'in' : ''); b.type = 'button';
+    b.textContent = editandoCatalogo ? `✕ ${c.name}` : (dentro ? `✓ ${c.name}` : c.name);
+    if (!editandoCatalogo && !dentro && c.n > 1) { const sm = el('small', null, ` · ${c.n}`); b.appendChild(sm); }
+    b.setAttribute('aria-label', editandoCatalogo ? `Quitar ${c.name} de tus productos` : dentro ? `${c.name}: ya está en la lista, toca para ver precios` : `Añadir ${c.name} a la lista`);
+    b.onclick = () => {
+      if (editandoCatalogo) { DB.setHome({ ocultos: [...(state.home.ocultos || []), c.k] }); return; }
+      const it = state.items.find((i) => norm(i.name) === c.k);
+      if (it && it.status === 'carrito') return toast(`«${it.name}» ya está en el carrito`);
+      if (it) return openSheet({ listId: it.id, name: it.name, qty: it.qty || 1, price: '' });
+      anadirALista(c.name, 1);
+      if (q) { $('newItem').value = ''; renderCatalog(); }
+    };
+    box.appendChild(b);
+  });
+  if (q && !lista.length) box.appendChild(el('span', 'hint', 'Producto nuevo: pulsa + para añadirlo'));
+  $('catalogEdit').textContent = editandoCatalogo ? 'Listo' : 'Editar';
+  $('catalogMore').classList.toggle('hidden', !!q || sobran <= 0);
+  $('catalogMore').textContent = catalogoCompleto ? 'Ver menos' : `Ver todos (${all.length})`;
+}
+$('catalogEdit').onclick = () => { editandoCatalogo = !editandoCatalogo; if (editandoCatalogo) toast('Toca un producto para quitarlo de «Tus productos»'); renderCatalog(); };
+$('catalogMore').onclick = () => { catalogoCompleto = !catalogoCompleto; renderCatalog(); };
+$('newItem').addEventListener('input', () => renderCatalog());
+
+/* Tabla de precios en la hoja del producto */
+function renderCmp() {
+  const name = $('pName').value;
+  const t = preciosConocidos()[norm(name)] || {};
+  const filas = Object.entries(t);
+  $('cmpBox').classList.toggle('hidden', !filas.length);
+  const rows = $('cmpRows'); rows.innerHTML = '';
+  if (!filas.length) return;
+  const conU = filas.filter(([, v]) => v.unidades);
+  const mejorU = conU.length >= 2 ? [...conU].sort((a, b) => porUnidad(a[1]) - porUnidad(b[1]))[0][0] : null;
+  const mejorP = filas.length >= 2 ? [...filas].sort((a, b) => a[1].precio - b[1].precio)[0][0] : null;
+  const mejor = mejorU || mejorP;
+  filas.sort((a, b) => (a[0] === mejor ? -1 : b[0] === mejor ? 1 : 0) || a[1].precio - b[1].precio).forEach(([s, v]) => {
+    const r = el('div', 'cmp-row' + (s === mejor ? ' best' : ''));
+    r.appendChild(el('span', 's', s));
+    r.appendChild(el('span', 'p', fmt(v.precio)));
+    const fecha = new Date(v.fecha).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+    const u = el('span', 'u'); u.innerHTML = `${v.unidades ? `paquete de ${v.unidades}` : 'unidades: ?'}<br>${fecha}`; r.appendChild(u);
+    const pu = el('span', 'pu');
+    if (v.unidades) { pu.textContent = fmt(porUnidad(v)); pu.appendChild(el('small', null, 'por unidad')); }
+    r.appendChild(pu);
+    rows.appendChild(r);
+  });
+  const w = $('cmpWin'); w.classList.add('hidden');
+  if (mejorU && mejorP && mejorU !== mejorP && t[mejorP].unidades) {
+    const dif = porUnidad(t[mejorP]) - porUnidad(t[mejorU]);
+    w.textContent = `✅ ${mejorP} parece más barato, pero por unidad ${mejorU} sale ${fmt(dif)} menos.`; w.classList.remove('hidden');
+  } else if (mejor) {
+    w.textContent = `✅ Más barato ${mejorU ? 'por unidad' : ''} en ${mejor}`.replace('  ', ' '); w.classList.remove('hidden');
+  }
 }
 
 /* ---------- Render ---------- */
@@ -243,6 +362,7 @@ function render() {
     info.appendChild(el('span', 'name', it.name));
     info.appendChild(el('span', 'meta', `Añadido por ${it.addedBy || '—'}`));
     const cmpL = comparar(it, precios, store, 0); if (cmpL) info.appendChild(el('span', 'compare' + (cmpL.caro ? ' caro' : ''), cmpL.txt));
+    const notaL = notaDe(it.name); if (notaL) info.appendChild(el('span', 'note', '📝 ' + notaL));
     info.onclick = () => openSheet({ listId: it.id, name: it.name, qty: it.qty || 1, price: '' });
     li.appendChild(info);
     const plus = el('button', 'plus', '+'); plus.setAttribute('aria-label', `Uno más de ${it.name}`);
@@ -258,6 +378,8 @@ function render() {
     pl.appendChild(li);
   });
   $('pendingEmpty').classList.toggle('hidden', pending.length > 0);
+  $('listTitle').firstChild.textContent = `En la lista (${pending.length})`;
+  renderCatalog();
 
   // carrito
   const cl = $('cartList'); cl.innerHTML = '';
@@ -280,13 +402,14 @@ function render() {
     li.appendChild(el('div', 'qty', `${it.qty || 1}×`));
     const info = el('button', 'info'); info.type = 'button';
     info.appendChild(el('span', 'name', it.name));
-    info.appendChild(el('span', 'meta', `${fmt(it.price)} c/u · ${it.boughtBy || ''}`));
-    const cmpC = comparar(it, precios, it.store || store, Number(it.price)); if (cmpC) info.appendChild(el('span', 'compare caro', cmpC.txt));
-    info.onclick = () => openSheet({ editId: it.id, name: it.name, price: it.price, qty: it.qty });
+    info.appendChild(el('span', 'meta', `${fmt(it.price)} c/u${it.units ? ` · paquete de ${it.units}` : ''} · ${it.boughtBy || ''}`));
+    const cmpC = comparar(it, precios, it.store || store, Number(it.price), it.units); if (cmpC) info.appendChild(el('span', 'compare caro', cmpC.txt));
+    const notaC = notaDe(it.name); if (notaC) info.appendChild(el('span', 'note', '📝 ' + notaC));
+    info.onclick = () => openSheet({ editId: it.id, name: it.name, price: it.price, qty: it.qty, units: it.units });
     li.appendChild(info);
     li.appendChild(el('span', 'price', fmt((it.price || 0) * (it.qty || 1))));
     const back = el('button', 'del', '↩'); back.setAttribute('aria-label', `Devolver ${it.name} a la lista`);
-    back.onclick = () => DB.updateItem(it.id, { status: 'pendiente', price: null, boughtBy: null, enMano: false });
+    back.onclick = () => DB.updateItem(it.id, { status: 'pendiente', price: null, boughtBy: null, enMano: false, units: null });
     li.appendChild(back);
     cl.appendChild(swipeRow(li, `Quitar ${it.name}`, () => { DB.deleteItem(it.id); toast(`«${it.name}» eliminado`); }));
   });
@@ -384,15 +507,28 @@ $('camera').addEventListener('change', async (e) => {
   const img = await downscale(file, 1600);
   $('preview').src = img.url;
   try {
-    const res = await readLabel(img.canvas);
-    $('ocrStatus').textContent = res.price ? 'Precio encontrado. Revisa y confirma.' : 'No encontré el precio, escríbelo a mano.';
-    if (res.price) $('pPrice').value = res.price;
+    const precios = await readLabel(img.canvas);
+    $('ocrStatus').textContent = precios.length ? 'Precio encontrado. Revisa y confirma.' : 'No encontré el precio con seguridad. Escríbelo a mano o toma la foto más cerca de la etiqueta.';
+    if (precios.length) $('pPrice').value = precios[0];
+    mostrarOtrosPrecios(precios.slice(1, 4));
   } catch (err) {
     console.error(err); $('ocrStatus').textContent = 'No se pudo leer la foto. Escribe el precio a mano.';
   }
   $('sheetTitle').textContent = target ? `Precio de ${target.name}` : 'Producto escaneado';
   updateAddLabel();
 });
+// Si la foto tiene otros números que podrían ser el precio, se muestran para elegirlos con un toque
+function mostrarOtrosPrecios(lista) {
+  const box = $('priceChips'); box.innerHTML = '';
+  box.classList.toggle('hidden', !lista.length);
+  if (!lista.length) return;
+  box.appendChild(el('span', null, '¿Era otro?'));
+  lista.forEach((p) => {
+    const b = el('button', null, p); b.type = 'button';
+    b.onclick = () => { const antes = $('pPrice').value; $('pPrice').value = p; b.textContent = antes; updateAddLabel(); };
+    box.appendChild(b);
+  });
+}
 
 function downscale(file, max) {
   return new Promise((ok, ko) => {
@@ -400,7 +536,7 @@ function downscale(file, max) {
     im.onload = () => {
       const k = Math.min(1, max / Math.max(im.width, im.height));
       const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-      const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, c.width, c.height);
       // escala de grises con más contraste para el OCR
       const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
       for (let i = 0; i < p.length; i += 4) { let y = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]; y = Math.max(0, Math.min(255, (y - 128) * 1.4 + 128)); p[i] = p[i + 1] = p[i + 2] = y; }
@@ -412,37 +548,60 @@ function downscale(file, max) {
 }
 
 let worker = null;
-// Solo lee números: el precio es el número con decimales escrito más grande en la foto
+// Solo lee números. Devuelve los posibles precios, el más probable primero.
 async function readLabel(canvas) {
   if (!window.Tesseract) throw new Error('OCR no cargado');
   $('ocrStatus').textContent = 'Leyendo el precio… (la primera vez tarda un poco)';
   if (!worker) worker = await Tesseract.createWorker('eng');
+  const px = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data, W = canvas.width, H = canvas.height;
+  const gris = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? null : px[(y * W + x) * 4];
   await worker.setParameters({ tessedit_char_whitelist: '0123456789.,-', tessedit_pageseg_mode: '11' });
-  let price = parsePrice((await worker.recognize(canvas)).data);
-  if (!price) {   // segundo intento leyendo la foto como bloque de texto
+  let precios = parsePrices((await worker.recognize(canvas)).data, gris);
+  if (!precios.length) {   // segundo intento leyendo la foto como bloque de texto
     await worker.setParameters({ tessedit_char_whitelist: '0123456789.,-', tessedit_pageseg_mode: '3' });
-    price = parsePrice((await worker.recognize(canvas)).data);
+    precios = parsePrices((await worker.recognize(canvas)).data, gris);
   }
-  return { price };
+  return precios;
 }
 
-function parsePrice(data) {
-  let best = null;
-  (data.words || []).forEach((w) => {
-    const t = (w.text || '').trim();
-    const h = w.bbox.y1 - w.bbox.y0;
-    let v = null, m, sinPunto = false;
-    if ((m = t.match(/^(\d{1,3})[.,](\d{2})[.,-]?$/))) v = parseFloat(m[1] + '.' + m[2]);       // 0.90  12,95
-    else if ((m = t.match(/^(\d{1,3})[.,]-{1,2}$/))) v = parseFloat(m[1]);                       // 5.-
-    else if ((m = t.match(/^(\d{1,3})(\d{2})$/))) { v = parseFloat(m[1] + '.' + m[2]); sinPunto = true; }  // 090 (punto no leído)
-    if (v == null || !(v > 0 && v < 1000)) return;
-    if (sinPunto && v < 0.1) return;          // «006» → 0.06: casi siempre ruido (códigos, verduras), no un precio
-    const ancho = w.bbox.x1 - w.bbox.x0;
-    if (ancho < h * 0.35 * t.length) return;  // recuadro demasiado alto para sus cifras: ruido del OCR
-    const score = sinPunto ? h * 0.6 : h;     // el número con punto gana salvo que el otro sea mucho más grande
-    if (!best || score > best.score) best = { v, score };
+/* El precio es el número grande, leído con seguridad, sobre la etiqueta clara.
+   Antes se elegía solo el número más grande, y la textura de la fruta, el pan o la pared
+   se leía como números enormes (101.45, 3.53). Ahora:
+   - se descartan las lecturas dudosas (confianza baja),
+   - se juntan los trozos de un mismo número (la cursiva de Denner partía «0.9» y «0»),
+   - el número tiene que estar sobre fondo claro (la etiqueta),
+   - en Suiza los precios terminan en 0 o 5. */
+function parsePrices(data, gris) {
+  const words = (data.words || []).filter((w) => w.confidence >= 50 && (w.text || '').trim())
+    .sort((a, b) => a.bbox.x0 - b.bbox.x0);
+  const toks = [];
+  words.forEach((w) => {
+    const b = { ...w.bbox }, h = b.y1 - b.y0, t = w.text.trim();
+    const p = toks.find((q) => {
+      const qh = q.b.y1 - q.b.y0, ov = Math.min(q.b.y1, b.y1) - Math.max(q.b.y0, b.y0);
+      return ov > 0.6 * Math.min(h, qh) && Math.abs(h - qh) < 0.45 * Math.max(h, qh) && b.x0 - q.b.x1 < 0.4 * Math.max(h, qh) && b.x0 > q.b.x1 - 0.3 * h;
+    });
+    if (p) { p.t += t; p.b.x1 = Math.max(p.b.x1, b.x1); p.b.y0 = Math.min(p.b.y0, b.y0); p.b.y1 = Math.max(p.b.y1, b.y1); p.c = Math.min(p.c, w.confidence); }
+    else toks.push({ t, b, c: w.confidence });
   });
-  return best ? fmt(best.v) : '';
+  const cands = [];
+  toks.forEach(({ t, b, c }) => {
+    const h = b.y1 - b.y0; let v = null, m, k = 1;
+    if ((m = t.match(/^(\d{1,3})[.,](\d{1,2})[.,-]*$/))) v = parseFloat(m[1] + '.' + m[2].padEnd(2, '0'));   // 0.90  12,95  0.9
+    else if ((m = t.match(/^(\d{1,3})[.,]-+$/))) v = parseFloat(m[1]);                                      // 5.-
+    else if ((m = t.match(/^(\d{1,2})(\d{2})$/)) && c >= 80) { v = parseFloat(m[1] + '.' + m[2]); k = 0.8; } // 090 (punto no leído)
+    if (v == null || !(v > 0 && v < 500)) return;
+    if (Math.round(v * 100) % 5) k *= 0.5;
+    if (gris) {
+      const pad = Math.round(h * 0.15); let claros = 0, n = 0;
+      for (let y = b.y0 - pad; y < b.y1 + pad; y += 2) for (let x = b.x0 - pad; x < b.x1 + pad; x += 2) { const g = gris(x, y); if (g == null) continue; n++; if (g > 165) claros++; }
+      if (n && claros / n < 0.4) k *= 0.25;
+    }
+    cands.push({ v, score: h * (c / 100) * k });
+  });
+  cands.sort((a, b) => b.score - a.score);
+  const vistos = new Set();
+  return cands.filter((x) => !vistos.has(x.v) && vistos.add(x.v)).map((x) => fmt(x.v));
 }
 
 /* ---------- Hoja de confirmación ---------- */
@@ -451,20 +610,39 @@ function openSheet(o) {
   sheetCtx = o;
   $('sheetTitle').textContent = o.editId ? 'Editar producto' : (o.reading ? 'Leyendo la etiqueta…' : (o.listId ? `Precio de ${o.name} (a mano o con foto)` : 'Producto'));
   $('ocrStatus').textContent = o.reading ? 'Leyendo la etiqueta…' : '';
+  $('priceChips').classList.add('hidden'); $('priceChips').innerHTML = '';
   $('preview').classList.toggle('hidden', !o.reading); $('preview').removeAttribute('src');
   $('retake').classList.toggle('hidden', !!o.editId);
   $('retake').textContent = o.reading ? 'Otra foto' : '📷 Foto';
   $('ocrNameChip').classList.add('hidden');
   $('pName').value = o.name || ''; $('pPrice').value = o.price ? fmt(o.price) : ''; $('pQty').value = o.qty || 1;
+  const previo = (preciosConocidos()[norm(o.name)] || {})[state.home.store];
+  $('pUnits').value = o.units || (previo && previo.unidades) || '';
+  $('pNote').value = notaDe(o.name || ''); notaTocada = false;
   $('sheetBg').classList.remove('hidden');
   updateAddLabel();
 }
-function closeSheet() { $('sheetBg').classList.add('hidden'); sheetCtx = {}; }
+let notaTocada = false;
+function closeSheet() {
+  if (notaTocada && $('pName').value.trim()) guardarNota($('pName').value.trim(), $('pNote').value);
+  $('sheetBg').classList.add('hidden'); sheetCtx = {}; notaTocada = false;
+}
+$('pNote').oninput = () => { notaTocada = true; };
 function cartTotal(exceptId) {
   return state.items.filter((i) => i.status === 'carrito' && i.id !== exceptId).reduce((s, i) => s + (Number(i.price) || 0) * (i.qty || 1), 0);
 }
 function updateAddLabel() {
   const p = parseFloat(($('pPrice').value || '').replace(',', '.')) || 0, q = parseInt($('pQty').value) || 1;
+  const u = parseInt($('pUnits').value) || 0;
+  renderCmp();
+  // precio por unidad de lo que tienes en la mano, comparado con lo pagado en otras tiendas
+  const uh = $('unitHint');
+  if (p && u > 1) {
+    const t = preciosConocidos()[norm($('pName').value)] || {};
+    const otras = Object.entries(t).filter(([s, v]) => s !== state.home.store && v.unidades).sort((a, b) => porUnidad(a[1]) - porUnidad(b[1]));
+    uh.textContent = `= ${fmt(p / u)} por unidad` + (otras.length ? ` · en ${otras[0][0]} pagaste ${fmt(porUnidad(otras[0][1]))}` : '');
+    uh.classList.remove('hidden');
+  } else uh.classList.add('hidden');
   $('confirmAdd').textContent = sheetCtx.editId ? `Guardar · CHF ${fmt(p * q)}` : `Añadir · CHF ${fmt(p * q)}`;
   // cómo queda la cuenta con este producto
   const nuevo = cartTotal(sheetCtx.editId) + p * q, budget = Number(state.home.budget) || 0, b = $('budgetHint');
@@ -473,10 +651,11 @@ function updateAddLabel() {
   if (!budget) b.textContent = `Total quedaría en CHF ${fmt(nuevo)}`;
   else if (nuevo > budget) { b.classList.add('over'); b.textContent = `⚠ Con esto te pasas CHF ${fmt(nuevo - budget)} (total CHF ${fmt(nuevo)} de ${fmt(budget)})`; }
   else b.textContent = `Total quedaría en CHF ${fmt(nuevo)} · te quedan CHF ${fmt(budget - nuevo)}`;
-  const c = comparar({ name: $('pName').value }, preciosConocidos(), state.home.store, p);
+  const c = comparar({ name: $('pName').value }, preciosConocidos(), state.home.store, p, u);
   if (c && c.caro) b.textContent += ` · ${c.txt}`;
 }
-$('pPrice').oninput = updateAddLabel; $('pQty').oninput = updateAddLabel; $('pName').oninput = updateAddLabel;
+$('pPrice').oninput = updateAddLabel; $('pQty').oninput = updateAddLabel; $('pUnits').oninput = updateAddLabel;
+$('pName').oninput = () => { if (!notaTocada) $('pNote').value = notaDe($('pName').value); updateAddLabel(); };
 $('qMinus').onclick = () => { $('pQty').value = Math.max(1, (parseInt($('pQty').value) || 1) - 1); updateAddLabel(); };
 $('qPlus').onclick = () => { $('pQty').value = (parseInt($('pQty').value) || 1) + 1; updateAddLabel(); };
 $('sheetCancel').onclick = closeSheet;
@@ -488,7 +667,10 @@ $('confirmAdd').onclick = () => {
   const qty = Math.max(1, parseInt($('pQty').value) || 1);
   if (!name) return toast('Escribe el nombre del producto.');
   if (!(price >= 0)) return toast('Escribe el precio.');
-  const patch = { name, price, qty, status: 'carrito', boughtBy: me(), store: state.home.store };
+  const units = parseInt($('pUnits').value) || null;
+  const patch = { name, price, qty, units, status: 'carrito', boughtBy: me(), store: state.home.store };
+  if (notaTocada) { guardarNota(name, $('pNote').value); notaTocada = false; }
+  recordarProducto(name);
   if (sheetCtx.editId) DB.updateItem(sheetCtx.editId, patch);
   else if (sheetCtx.listId) DB.updateItem(sheetCtx.listId, patch);
   else DB.addItem({ ...patch, addedBy: me() });
@@ -501,8 +683,8 @@ $('confirmAdd').onclick = () => {
 $('addForm').onsubmit = (e) => {
   e.preventDefault();
   const name = $('newItem').value.trim(); if (!name) return;
-  DB.addItem({ name, qty: Math.max(1, parseInt($('newQty').value) || 1), status: 'pendiente', addedBy: me(), price: null });
-  $('newItem').value = ''; $('newQty').value = 1; $('newItem').focus();
+  anadirALista(name, Math.max(1, parseInt($('newQty').value) || 1));
+  $('newItem').value = ''; $('newQty').value = 1; $('newItem').focus(); renderCatalog();
 };
 $('openSetup').onclick = showSetup;
 $('scanFree').onclick = () => startScan(null);
@@ -512,7 +694,7 @@ $('payBtn').onclick = () => {
   if (!confirm(`¿Guardar la compra en ${state.home.store} por CHF ${fmt(total)}?`)) return;
   DB.checkout({
     store: state.home.store, total: Math.round(total * 100) / 100, buyer: me(), date: Date.now(),
-    items: cart.map((i) => ({ name: i.name, qty: i.qty || 1, price: i.price })),  // sirve también para comparar precios
+    items: cart.map((i) => ({ name: i.name, qty: i.qty || 1, price: i.price, units: i.units || null })),  // sirve también para comparar precios
   }, cart.map((i) => i.id));
   toast('Compra guardada en el historial');
   setTab('historial');
