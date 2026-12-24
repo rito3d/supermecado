@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -74,13 +74,10 @@
         <input id="newQty" type="number" min="1" value="1" inputmode="numeric">
         <button class="btn primary" aria-label="Añadir">+</button>
       </form>
-      <div id="catalogBox" class="hidden">
-        <div class="sec-row"><span>⭐ Tus productos · toca para añadir</span><button type="button" class="sec-btn" id="catalogEdit">Editar</button></div>
-        <div class="chips" id="catalog"></div>
-        <button type="button" class="sec-btn hidden" id="catalogMore"></button>
-      </div>
+      <button type="button" class="prod-open hidden" id="openProducts"></button>
       <div class="sec-row" id="listTitle"><span>En la lista</span></div>
       <p class="hint center">📷 foto al precio · toca el nombre para comparar o escribir el precio · + para una más</p>
+      <div class="estimate hidden" id="estimate"></div>
       <ul id="pendingList" class="list"></ul>
       <div id="pendingEmpty" class="empty hidden">La lista está vacía.</div>
     </div>
@@ -123,6 +120,26 @@
     <button data-tab="historial">Historial</button>
   </nav>
 </section>
+
+<!-- Ventana «Tus productos» -->
+<div class="prod-screen hidden" id="prodScreen" role="dialog" aria-modal="true" aria-labelledby="prodTitle">
+  <div class="prod-head">
+    <div class="prod-head-row">
+      <h2 id="prodTitle">⭐ Tus productos</h2>
+      <button type="button" class="icon-btn" id="prodClose" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="stores" id="prodStores" role="radiogroup" aria-label="¿Dónde vas a comprar?"></div>
+  </div>
+  <div class="prod-tools">
+    <label for="prodSearch" class="sr">Buscar en tus productos</label>
+    <input id="prodSearch" type="search" placeholder="Buscar producto…" autocomplete="off">
+    <button type="button" class="sec-btn" id="prodEdit">Editar</button>
+  </div>
+  <div class="prod-list" id="prodList"></div>
+  <div class="prod-foot">
+    <button type="button" class="btn primary big" id="prodAdd"></button>
+  </div>
+</div>
 
 <!-- Cámara oculta -->
 <input type="file" id="camera" accept="image/*" capture="environment" hidden>
@@ -180,6 +197,6 @@
 <div class="toast hidden" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
-<script src="app.js?v=10" defer></script>
+<script src="app.js?v=11" defer></script>
 </body>
 </html>

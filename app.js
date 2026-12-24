@@ -242,41 +242,68 @@ function guardarNota(name, text) {
   DB.setHome({ notas: { ...(state.home.notas || {}), [k]: t } });
 }
 
-let editandoCatalogo = false, catalogoCompleto = false;
+/* Ventana «Tus productos»: marcar varios y ver cuánto cuestan en la tienda elegida */
+let editandoCatalogo = false;
+const marcados = new Set();   // se conserva al cambiar de tienda
+const precioEn = (precios, k, store) => ((precios[k] || {})[store] || {}).precio || 0;
+
 function renderCatalog() {
   const all = catalogo();
-  $('catalogBox').classList.toggle('hidden', !all.length);
+  $('openProducts').classList.toggle('hidden', !all.length);
+  $('openProducts').textContent = `⭐ Tus productos (${all.length}) ›`;
   $('listTitle').classList.toggle('hidden', !all.length);
-  const q = norm($('newItem').value);
-  const enLista = new Set(state.items.map((i) => norm(i.name)));
-  let lista = q ? all.filter((c) => c.k.includes(q)) : all;
-  const LIM = 16, sobran = lista.length - LIM;
-  if (!q && !catalogoCompleto && sobran > 0) lista = lista.slice(0, LIM);
-  const box = $('catalog'); box.innerHTML = ''; box.classList.toggle('editing', editandoCatalogo);
+  if ($('prodScreen').classList.contains('hidden')) return;
+
+  const store = state.home.store || 'Coop', precios = preciosConocidos();
+  renderStores($('prodStores'), store);
+  const puestos = new Map(state.items.map((i) => [norm(i.name), i.status]));
+  [...marcados].forEach((k) => { if (puestos.has(k) || !all.some((c) => c.k === k)) marcados.delete(k); });
+
+  const q = norm($('prodSearch').value);
+  const lista = q ? all.filter((c) => c.k.includes(q)) : all;
+  const box = $('prodList'); box.innerHTML = '';
   lista.forEach((c) => {
-    const dentro = enLista.has(c.k);
-    const b = el('button', dentro && !editandoCatalogo ? 'in' : ''); b.type = 'button';
-    b.textContent = editandoCatalogo ? `✕ ${c.name}` : (dentro ? `✓ ${c.name}` : c.name);
-    if (!editandoCatalogo && !dentro && c.n > 1) { const sm = el('small', null, ` · ${c.n}`); b.appendChild(sm); }
-    b.setAttribute('aria-label', editandoCatalogo ? `Quitar ${c.name} de tus productos` : dentro ? `${c.name}: ya está en la lista, toca para ver precios` : `Añadir ${c.name} a la lista`);
+    const estado = puestos.get(c.k), dentro = !!estado && !editandoCatalogo, sel = marcados.has(c.k);
+    const b = el('button', 'prod-row' + (editandoCatalogo ? ' editing' : dentro ? ' in' : sel ? ' sel' : '')); b.type = 'button';
+    b.disabled = dentro;
+    if (editandoCatalogo) b.setAttribute('aria-label', `Quitar ${c.name} de tus productos`);
+    else { b.setAttribute('role', 'checkbox'); b.setAttribute('aria-checked', dentro || sel); }
+    b.appendChild(el('span', 'box', editandoCatalogo ? '✕' : dentro || sel ? '✓' : ''));
+    const n = el('span', 'name', c.name);
+    if (dentro) n.appendChild(el('small', null, estado === 'carrito' ? 'ya en el carrito' : 'ya en la lista'));
+    b.appendChild(n);
+    const p = precioEn(precios, c.k, store);
+    b.appendChild(el('span', p ? 'price' : 'price none', p ? `CHF ${fmt(p)}` : 'sin precio'));
     b.onclick = () => {
       if (editandoCatalogo) { DB.setHome({ ocultos: [...(state.home.ocultos || []), c.k] }); return; }
-      const it = state.items.find((i) => norm(i.name) === c.k);
-      if (it && it.status === 'carrito') return toast(`«${it.name}» ya está en el carrito`);
-      if (it) return openSheet({ listId: it.id, name: it.name, qty: it.qty || 1, price: '' });
-      anadirALista(c.name, 1);
-      if (q) { $('newItem').value = ''; renderCatalog(); }
+      if (sel) marcados.delete(c.k); else marcados.add(c.k);
+      renderCatalog();
     };
     box.appendChild(b);
   });
-  if (q && !lista.length) box.appendChild(el('span', 'hint', 'Producto nuevo: pulsa + para añadirlo'));
-  $('catalogEdit').textContent = editandoCatalogo ? 'Listo' : 'Editar';
-  $('catalogMore').classList.toggle('hidden', !!q || sobran <= 0);
-  $('catalogMore').textContent = catalogoCompleto ? 'Ver menos' : `Ver todos (${all.length})`;
+  if (!lista.length) box.appendChild(el('div', 'empty', q ? 'No hay productos con ese nombre.' : 'Todavía no hay productos.'));
+
+  $('prodEdit').textContent = editandoCatalogo ? 'Listo' : 'Editar';
+  const conPrecio = [...marcados].map((k) => precioEn(precios, k, store)).filter((p) => p);
+  const sinPrecio = marcados.size - conPrecio.length;
+  $('prodAdd').disabled = !marcados.size;
+  $('prodAdd').textContent = marcados.size
+    ? `Añadir ${marcados.size} a la lista · aprox. CHF ${fmt(conPrecio.reduce((s, p) => s + p, 0))}`
+    : 'Marca los productos que quieres';
+  if (sinPrecio) $('prodAdd').appendChild(el('small', null, `${sinPrecio} sin precio en ${store}`));
 }
-$('catalogEdit').onclick = () => { editandoCatalogo = !editandoCatalogo; if (editandoCatalogo) toast('Toca un producto para quitarlo de «Tus productos»'); renderCatalog(); };
-$('catalogMore').onclick = () => { catalogoCompleto = !catalogoCompleto; renderCatalog(); };
-$('newItem').addEventListener('input', () => renderCatalog());
+function cerrarProductos() { $('prodScreen').classList.add('hidden'); editandoCatalogo = false; $('prodSearch').value = ''; }
+$('openProducts').onclick = () => { $('prodScreen').classList.remove('hidden'); renderCatalog(); $('prodList').scrollTop = 0; };
+$('prodClose').onclick = cerrarProductos;
+$('prodEdit').onclick = () => { editandoCatalogo = !editandoCatalogo; if (editandoCatalogo) toast('Toca un producto para quitarlo de «Tus productos»'); renderCatalog(); };
+$('prodSearch').addEventListener('input', () => renderCatalog());
+$('prodAdd').onclick = () => {
+  const elegidos = catalogo().filter((c) => marcados.has(c.k));
+  if (!elegidos.length) return;
+  marcados.clear(); cerrarProductos();
+  elegidos.forEach((c) => { DB.addItem({ name: c.name, qty: 1, status: 'pendiente', addedBy: me(), price: null }); recordarProducto(c.name); });
+  toast(elegidos.length === 1 ? `«${elegidos[0].name}» añadido` : `${elegidos.length} productos añadidos a la lista`);
+};
 
 /* Tabla de precios en la hoja del producto */
 function renderCmp() {
@@ -311,6 +338,14 @@ function renderCmp() {
 }
 
 /* ---------- Render ---------- */
+function renderStores(box, store) {
+  box.innerHTML = '';
+  allStores().forEach((s) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = s; b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', s === store); b.onclick = () => DB.setHome({ store: s });
+    box.appendChild(b);
+  });
+}
 function render() {
   const cart = state.items.filter((i) => i.status === 'carrito');
   const pending = state.items.filter((i) => i.status !== 'carrito');
@@ -323,12 +358,8 @@ function render() {
   $('badgeCarrito').textContent = cart.reduce((s, i) => s + (i.qty || 1), 0);
 
   // tiendas
-  const st = $('stores'); st.innerHTML = '';
-  allStores().forEach((s) => {
-    const b = document.createElement('button'); b.textContent = s; b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', s === store); b.onclick = () => DB.setHome({ store: s });
-    st.appendChild(b);
-  });
+  const st = $('stores');
+  renderStores(st, store);
   const other = document.createElement('button'); other.textContent = '+ Otra'; other.className = 'add-store';
   other.onclick = () => {
     const n = (prompt('Nombre de la tienda (ej. Lidl, Volg, Manor…):') || '').trim().slice(0, 20);
@@ -352,6 +383,7 @@ function render() {
   const precios = preciosConocidos();
   // lista pendiente
   const pl = $('pendingList'); pl.innerHTML = '';
+  let estimado = 0, sinPrecio = 0;   // solo informativo: no se guarda en los productos
   pending.forEach((it) => {
     const li = el('li', 'item' + (it.addedBy === state.cfg.name2 ? ' alt' : ''));
     const qb = el('button', 'qty', `${it.qty || 1}×`); qb.type = 'button';
@@ -361,6 +393,9 @@ function render() {
     const info = el('button', 'info'); info.type = 'button';
     info.appendChild(el('span', 'name', it.name));
     info.appendChild(el('span', 'meta', `Añadido por ${it.addedBy || '—'}`));
+    const p = precioEn(precios, norm(it.name), store);
+    if (p) estimado += p * (it.qty || 1); else sinPrecio++;
+    info.appendChild(el('span', p ? 'est' : 'est none', p ? `CHF ${fmt(p * (it.qty || 1))}` : 'sin precio'));
     const cmpL = comparar(it, precios, store, 0); if (cmpL) info.appendChild(el('span', 'compare' + (cmpL.caro ? ' caro' : ''), cmpL.txt));
     const notaL = notaDe(it.name); if (notaL) info.appendChild(el('span', 'note', '📝 ' + notaL));
     info.onclick = () => openSheet({ listId: it.id, name: it.name, qty: it.qty || 1, price: '' });
@@ -378,6 +413,8 @@ function render() {
     pl.appendChild(li);
   });
   $('pendingEmpty').classList.toggle('hidden', pending.length > 0);
+  $('estimate').classList.toggle('hidden', !pending.length);
+  $('estimate').textContent = `Estimado en ${store}: CHF ${fmt(estimado)}${sinPrecio ? ` (${sinPrecio} sin precio)` : ''}`;
   $('listTitle').firstChild.textContent = `En la lista (${pending.length})`;
   renderCatalog();
 
@@ -684,7 +721,7 @@ $('addForm').onsubmit = (e) => {
   e.preventDefault();
   const name = $('newItem').value.trim(); if (!name) return;
   anadirALista(name, Math.max(1, parseInt($('newQty').value) || 1));
-  $('newItem').value = ''; $('newQty').value = 1; $('newItem').focus(); renderCatalog();
+  $('newItem').value = ''; $('newQty').value = 1; $('newItem').focus();
 };
 $('openSetup').onclick = showSetup;
 $('scanFree').onclick = () => startScan(null);

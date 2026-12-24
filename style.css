@@ -132,12 +132,6 @@ main{padding:14px 14px 170px;max-width:560px;margin:0 auto}
 /* v9: productos guardados, comparación por unidad y notas */
 .sec-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:var(--suave);margin:14px 4px 8px;text-transform:uppercase;letter-spacing:.02em}
 .sec-btn{border:0;background:none;color:var(--morado);font-weight:700;font-size:14px;padding:6px 4px;text-transform:none}
-.chips{display:flex;flex-wrap:wrap;gap:8px}
-.chips button{background:#fff;border:2px solid var(--borde);border-radius:999px;padding:0 14px;height:40px;font-size:15px;font-weight:600;color:var(--texto)}
-.chips button.in{background:var(--morado-claro);border-color:var(--morado-claro);color:var(--morado)}
-.chips button small{color:var(--suave);font-weight:500}
-.chips.editing button{border-style:dashed;border-color:#FCA5A5;color:#B91C1C;background:#fff}
-#catalogMore{display:block;margin:6px auto 0}
 .item .note{display:block;font-size:12px;color:#92400E;background:#FFF7ED;border-radius:8px;padding:3px 7px;margin-top:3px;white-space:normal}
 .unit-hint{font-size:13px;font-weight:600;color:var(--celeste-osc);background:var(--celeste-claro);border-radius:12px;padding:8px 10px}
 .cmp-box{display:flex;flex-direction:column;gap:6px;margin-top:6px}
@@ -152,6 +146,34 @@ main{padding:14px 14px 170px;max-width:560px;margin:0 auto}
 .cmp-row.best .pu{color:#15803D}
 .cmp-win{background:#F0FDF4;color:#166534;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:600}
 #pNote{width:100%;min-height:52px;border:2px dashed #FDBA74;background:#FFF7ED;border-radius:16px;padding:10px 14px;color:#92400E;resize:vertical}
+
+/* v11: ventana «Tus productos» y precio estimado en la tienda elegida */
+.prod-open{display:block;width:100%;margin-top:10px;height:48px;border-radius:16px;border:2px solid var(--borde);background:#fff;color:var(--morado);font-size:16px;font-weight:700}
+.estimate{background:var(--celeste-claro);color:var(--celeste-osc);border-radius:14px;padding:10px 14px;margin-top:10px;font-size:15px;font-weight:700;text-align:center}
+.item .est{font-size:14px;font-weight:700;color:var(--morado)}
+.item .est.none{font-weight:500;color:var(--suave)}
+.prod-screen{position:fixed;inset:0;z-index:15;background:var(--fondo);display:flex;flex-direction:column}
+.prod-head{background:var(--morado);color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 18px 14px;display:flex;flex-direction:column;gap:12px}
+.prod-head-row{display:flex;justify-content:space-between;align-items:center}
+.prod-head h2{margin:0;font-family:'Space Grotesk',sans-serif;font-size:22px}
+.prod-tools,.prod-list,.prod-foot{width:100%;max-width:560px;margin:0 auto}
+.prod-tools{display:flex;align-items:center;gap:8px;padding:12px 14px 4px}
+.prod-tools input{flex:1;min-width:0;height:48px;border:2px solid var(--borde);border-radius:16px;padding:0 14px;background:#fff}
+.prod-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 14px;display:flex;flex-direction:column;gap:8px}
+.prod-row{display:flex;flex-shrink:0;align-items:center;gap:12px;min-height:56px;padding:8px 14px;border:2px solid #fff;border-radius:16px;background:#fff;color:var(--texto);text-align:left;font-size:16px}
+.prod-row .box{width:28px;height:28px;flex-shrink:0;border-radius:8px;border:2px solid var(--borde);display:flex;align-items:center;justify-content:center;font-weight:700}
+.prod-row .name{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.prod-row .name small{display:block;font-size:12px;font-weight:500}
+.prod-row .price{font-weight:700;color:var(--morado);white-space:nowrap}
+.prod-row .price.none{font-weight:500;font-size:13px;color:var(--suave)}
+.prod-row.sel{border-color:var(--morado)}
+.prod-row.sel .box{background:var(--morado);border-color:var(--morado);color:#fff}
+.prod-row.in{background:var(--morado-claro);border-color:var(--morado-claro);color:var(--morado);cursor:default}
+.prod-row.editing{border:2px dashed #FCA5A5}
+.prod-row.editing .box{border-color:#FCA5A5;color:#B91C1C}
+.prod-foot{padding:10px 14px calc(env(safe-area-inset-bottom) + 12px)}
+.prod-foot .btn{height:auto;min-height:58px;padding:8px 14px}
+.prod-foot small{display:block;font-size:12px;font-weight:600}
 
 /* v10: otros números de la foto que podrían ser el precio */
 .price-chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--suave);font-weight:600}
