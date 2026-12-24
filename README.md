@@ -3,7 +3,7 @@
 Lista de compras compartida para dos personas, en tiempo real.
 
 - Uno escribe la lista en casa y el otro la ve al momento en su celular (y al revés).
-- En la tienda tocas un producto de la lista (por ejemplo, la leche), le tomas foto a la etiqueta y la app lee el **precio** (y el nombre si no estaba en la lista).
+- En la tienda tocas un producto de la lista (por ejemplo, la leche), le tomas foto a la etiqueta y la app lee el **precio**.
 - Arriba siempre ves el **total que vas a pagar en caja** y en qué súper estás: **Migros, Coop, Aldi, Denner** o cualquier otra tienda que añadas con **+ Otra**.
 - Si un producto no tiene etiqueta, tocas su nombre y escribes el precio a mano (por ejemplo, después de preguntar en caja).
 - Con **+** pides una unidad más; tocando la cantidad (2×) quitas una.
@@ -50,7 +50,11 @@ Los ajustes se cambian desde la pestaña **Historial → Ajustes**. El engranaje
 
 ## Cómo funciona el escaneo
 
-La lectura se hace en el mismo celular con [Tesseract.js](https://github.com/naptha/tesseract.js) (alemán y francés). La primera vez descarga los idiomas, así que tarda unos segundos más. Toma la foto de cerca, con la etiqueta recta y bien iluminada. Siempre puedes corregir el nombre o el precio antes de añadirlo.
+La foto solo sirve para leer el **precio**. La lectura se hace en el mismo celular con [Tesseract.js](https://github.com/naptha/tesseract.js). El lector se descarga al abrir la app con señal y queda guardado para usarlo sin ella.
+
+- El precio se escribe solo **únicamente si la lectura es segura**. Si hay duda, el campo queda vacío y salen botones con los posibles precios.
+- **Toca el precio en la foto** (o márcalo con el dedo) para leer solo esa parte.
+- Toma la foto de cerca, con la etiqueta entera, recta y bien iluminada. Revisa siempre el precio antes de añadirlo.
 
 ## Archivos
 

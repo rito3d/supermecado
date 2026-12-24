@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
@@ -149,7 +149,11 @@
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <div class="grip"></div>
     <div class="sheet-title" id="sheetTitle">Leyendo la etiqueta…</div>
-    <img id="preview" alt="Foto del producto">
+    <div class="photo hidden" id="photoBox">
+      <img id="preview" alt="Foto del producto: toca el precio" draggable="false">
+      <div class="sel hidden" id="selBox"></div>
+    </div>
+    <div class="photo-hint hidden" id="photoHint">👆 Toca el precio en la foto (o márcalo con el dedo)</div>
     <div class="ocr-status" id="ocrStatus"></div>
     <div class="price-chips hidden" id="priceChips"></div>
 
@@ -196,7 +200,6 @@
 
 <div class="toast hidden" id="toast" role="status"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
-<script src="app.js?v=11" defer></script>
+<script src="app.js?v=12" defer></script>
 </body>
 </html>
