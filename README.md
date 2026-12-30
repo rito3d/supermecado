@@ -52,7 +52,8 @@ Los ajustes se cambian desde la pestaña **Historial → Ajustes**. El engranaje
 
 La foto solo sirve para leer el **precio**. La lectura se hace en el mismo celular con [Tesseract.js](https://github.com/naptha/tesseract.js). El lector se descarga al abrir la app con señal y queda guardado para usarlo sin ella.
 
-- El precio se escribe solo **únicamente si la lectura es segura**. Si hay duda, el campo queda vacío y salen botones con los posibles precios.
+- Si ya compraron el producto en esa tienda, el precio registrado aparece solo y la app dice si **subió, bajó o sigue igual**.
+- La foto cambia el precio **únicamente si la lectura es segura**. Si hay duda, queda el precio anterior (avisándolo) o el campo vacío, y salen botones con los posibles precios.
 - **Toca el precio en la foto** (o márcalo con el dedo) para leer solo esa parte.
 - Toma la foto de cerca, con la etiqueta entera, recta y bien iluminada. Revisa siempre el precio antes de añadirlo.
 

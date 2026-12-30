@@ -187,3 +187,8 @@ main{padding:14px 14px 170px;max-width:560px;margin:0 auto}
 /* v10: otros números de la foto que podrían ser el precio */
 .price-chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--suave);font-weight:600}
 .price-chips button{border:2px solid var(--borde);background:#fff;color:var(--morado);border-radius:999px;height:40px;padding:0 14px;font-family:'Space Grotesk',sans-serif;font-size:16px;font-weight:700}
+/* v13: precio registrado y si subió o bajó */
+.price-ref{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--suave)}
+.price-ref b{font-size:15px;color:var(--celeste-osc)}
+.price-ref b.sube{color:#B91C1C}
+.price-ref b.baja{color:#15803D}

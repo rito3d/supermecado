@@ -1,9 +1,9 @@
 // Guarda la app para que abra rápido aunque haya poca señal en el súper
-const CACHE = 'super-v14';
+const CACHE = 'super-v15';
 // El lector de precios (OCR) pesa varios MB y tiene versión fija: se guarda aparte y no se vuelve a bajar
 const OCR_CACHE = 'super-ocr-5.1.1';
 const OCR_URL = /^https:\/\/cdn\.jsdelivr\.net\/npm\/(tesseract\.js@5\.1\.1|tesseract\.js-core@5\.1\.1|@tesseract\.js-data\/eng@1\.0\.0)\//;
-const FILES = ['./', 'index.html', 'style.css?v=12', 'app.js?v=12', 'manifest.json', 'icon.svg'];
+const FILES = ['./', 'index.html', 'style.css?v=13', 'app.js?v=13', 'manifest.json', 'icon.svg'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== OCR_CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

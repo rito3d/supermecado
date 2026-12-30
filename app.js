@@ -170,7 +170,7 @@ function parseFbConfig(raw) {
    Usa lo que ustedes mismos pagaron: último precio de cada producto en cada tienda
    (compras guardadas en el historial y productos que hoy están en el carrito). */
 const norm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '');
-function preciosConocidos() {
+function preciosConocidos(sinId) {
   const m = {};   // nombre → tienda → {precio, fecha}
   const poner = (name, store, price, date, units) => {
     if (!store || !(price > 0)) return; const k = norm(name); if (!k) return;
@@ -178,7 +178,7 @@ function preciosConocidos() {
     if (!t[store] || t[store].fecha <= date) t[store] = { precio: Number(price), fecha: date, unidades: Number(units) > 0 ? Number(units) : 0 };
   };
   [...state.purchases].sort((a, b) => a.date - b.date).forEach((p) => (p.items || []).forEach((i) => poner(i.name, p.store, i.price, p.date, i.units)));
-  state.items.filter((i) => i.status === 'carrito').forEach((i) => poner(i.name, i.store, i.price, Date.now(), i.units));
+  state.items.filter((i) => i.status === 'carrito' && i.id !== sinId).forEach((i) => poner(i.name, i.store, i.price, Date.now(), i.units));
   return m;
 }
 // Texto corto: dónde está más barato que aquí (o dónde lo compraron antes)
@@ -546,7 +546,7 @@ $('camera').addEventListener('change', (e) => {
   if (retakeSheet) {
     if (retakeSheet !== sheetCtx) return;   // esa hoja ya no está
     retakeSheet = null;
-    quitarFoto(); $('pPrice').value = ''; sheetCtx.userPrice = false; mostrarPrecios([]); updateAddLabel();
+    quitarFoto(); ponerPrecio(''); sheetCtx.userPrice = false; sheetCtx.tecleado = sheetCtx.fallo = null; mostrarPrecios([]); rellenarRegistrado(); updateAddLabel();
   } else {
     const t = state.scanTarget;
     openSheet({ listId: t ? t.id : null, name: t ? t.name : '', qty: t ? t.qty : 1, price: '', reading: true });
@@ -558,6 +558,7 @@ $('camera').addEventListener('change', (e) => {
 // Cada lectura tiene su número: si se cierra la hoja, se cambia de producto o de foto, se descarta
 function nuevaLectura() {
   const hoja = sheetCtx, n = ++hoja.scan;
+  hoja.fallo = null;
   return () => sheetCtx === hoja && hoja.scan === n;
 }
 
@@ -586,9 +587,10 @@ async function leerFoto(file) {
     $('photoHint').classList.remove('hidden');
     const r = await enCola(() => analizar(img, null, vale));
     if (!vale()) return;
-    const d = decidir(r);
+    const reg = registrado();
+    const d = decidir(r, reg && reg.precio);
     if (d.auto && !sheetCtx.userPrice) {
-      $('pPrice').value = d.auto;
+      ponerPrecio(d.auto);
       mostrarPrecios([]);
       $('ocrStatus').textContent = 'Precio leído. Revísalo y confirma.';
     } else {
@@ -596,10 +598,12 @@ async function leerFoto(file) {
       mostrarPrecios(ops);
       $('ocrStatus').textContent = ops.length ? 'No estoy seguro: toca el precio correcto, tócalo en la foto o escríbelo.'
         : 'No pude leer el precio con seguridad. Toca el precio en la foto o escríbelo.';
+      if (!d.auto) sheetCtx.fallo = $('ocrStatus').textContent;
     }
   } catch (err) {
     if (!vale()) return;
     mensajeError(err);
+    sheetCtx.fallo = $('ocrStatus').textContent;
   }
   titulo(); updateAddLabel();
 }
@@ -620,7 +624,7 @@ function mostrarPrecios(lista) {
     const b = el('button', null, o.v); b.type = 'button'; b.dataset.v = o.v;
     if (o.unidad) b.appendChild(el('small', null, 'por kg / 100 g / litro'));
     b.onclick = () => {
-      $('pPrice').value = o.v; sheetCtx.userPrice = true;
+      ponerPrecio(o.v); sheetCtx.userPrice = true;
       box.querySelectorAll('button').forEach((x) => x.classList.toggle('sel-chip', x === b));
       updateAddLabel();
     };
@@ -667,7 +671,9 @@ $('preview').addEventListener('pointerup', (e) => {
 });
 async function leerZona({ x, y, rect }) {
   const vale = nuevaLectura(), img = $('preview'), W = img.naturalWidth, H = img.naturalHeight, L = Math.max(W, H);
-  const manual = sheetCtx.userPrice, antes = $('pPrice').value;
+  // lo escrito a mano se recuerda, aunque otro toque llegue mientras esta lectura sigue en marcha
+  if (sheetCtx.userPrice) sheetCtx.tecleado = $('pPrice').value;
+  const antes = $('pPrice').value, autoAntes = sheetCtx.auto, manual = sheetCtx.userPrice || (!!antes && antes === sheetCtx.tecleado);
   sheetCtx.userPrice = false;   // tocar la foto es pedir esa lectura
   $('ocrStatus').textContent = 'Leyendo esa parte…';
   const zona = (cx, cy, w, h) => {
@@ -695,18 +701,20 @@ async function leerZona({ x, y, rect }) {
     }
     const escribio = sheetCtx.userPrice;
     if (elegido && esSeguro(elegido) && !escribio) {
-      $('pPrice').value = fmt(elegido.v); mostrarPrecios([]);
+      ponerPrecio(fmt(elegido.v)); sheetCtx.tecleado = null; mostrarPrecios([]);
       $('ocrStatus').textContent = elegido.unidad ? 'Leído: ojo, parece un precio por kg / 100 g / litro. Revísalo.' : 'Precio leído de lo que tocaste. Revísalo.';
     } else {
       // no está claro: fuera el precio automático anterior (lo escrito a mano se queda)
-      if (!escribio) { $('pPrice').value = manual ? antes : ''; sheetCtx.userPrice = manual; }
+      if (!escribio) { ponerPrecio(manual ? antes : ''); sheetCtx.userPrice = manual; if (manual && antes === autoAntes) sheetCtx.auto = antes; rellenarRegistrado(); }
       const ops = elegido ? opcionesDe([elegido]) : opcionesDe(ultimo.grupos);
       mostrarPrecios(ops);
       $('ocrStatus').textContent = ops.length ? 'No estoy seguro: toca el precio correcto o escríbelo.' : 'No pude leer esa parte. Márcala más ajustada o escribe el precio.';
+      sheetCtx.fallo = $('ocrStatus').textContent;
     }
   } catch (err) {
     if (!vale()) return;
     mensajeError(err);
+    sheetCtx.fallo = $('ocrStatus').textContent;
   }
   $('selBox').classList.add('hidden');
   $('sheetTitle').textContent = $('pName').value ? `Precio de ${$('pName').value}` : 'Producto escaneado';
@@ -775,7 +783,7 @@ async function reconocer(canvas, modo) {
 
 /* ---------- Preparar la imagen (siempre desde la foto original) ---------- */
 // tipo: 'gris' | 'local' (umbral según la zona) | 'color' (canal mínimo: letras blancas sobre rojo)
-function preparar(img, z, escala, tipo, polaridad) {
+function preparar(img, z, escala, tipo, polaridad, caja) {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(z.w * escala)); c.height = Math.max(1, Math.round(z.h * escala));
   const g = c.getContext('2d', { willReadFrequently: true });
@@ -813,9 +821,43 @@ function preparar(img, z, escala, tipo, polaridad) {
     for (let y = 0; y < H; y++) { borde += 2; if (v[y * W] < 128) oscuros++; if (v[y * W + W - 1] < 128) oscuros++; }
     invertir = oscuros > borde / 2;
   }
-  for (let i = 0, j = 0; i < n; i++, j += 4) p[j] = p[j + 1] = p[j + 2] = invertir ? 255 - v[i] : v[i];
+  if (invertir) for (let i = 0; i < n; i++) v[i] = 255 - v[i];
+  if (caja) quitarBordes(v, W, H, { x0: (caja.x0 - z.x) * escala, y0: (caja.y0 - z.y) * escala, x1: (caja.x1 - z.x) * escala, y1: (caja.y1 - z.y) * escala });
+  for (let i = 0, j = 0; i < n; i++, j += 4) p[j] = p[j + 1] = p[j + 2] = v[i];
   g.putImageData(d, 0, 0);
   return c;
+}
+
+// En un recorte, lo oscuro que entra desde el borde y queda fuera del número (canto de la
+// etiqueta, estante) se borra: Tesseract lo leía como un «1» o un paréntesis
+function quitarBordes(v, W, H, caja) {
+  const hist = new Array(256).fill(0); v.forEach((x) => hist[x]++);
+  let suma = 0; for (let i = 0; i < 256; i++) suma += i * hist[i];
+  let n0 = 0, s0 = 0, mejor = 0, corte = 128;   // umbral de Otsu
+  for (let t = 0; t < 256; t++) {
+    n0 += hist[t]; s0 += t * hist[t]; const n1 = v.length - n0;
+    if (!n0 || !n1) continue;
+    const d = n0 * n1 * (s0 / n0 - (suma - s0) / n1) ** 2;
+    if (d > mejor) { mejor = d; corte = t; }
+  }
+  const visto = new Uint8Array(v.length), pila = [];
+  const meter = (i) => { if (!visto[i] && v[i] <= corte) { visto[i] = 1; pila.push(i); } };
+  const borrar = [];
+  const desde = (i) => {
+    meter(i); if (!pila.length) return;
+    const zona = []; let dentro = 0, arriba = H, abajo = 0;
+    while (pila.length) {
+      const k = pila.pop(), x = k % W, y = (k - x) / W; zona.push(k); arriba = Math.min(arriba, y); abajo = Math.max(abajo, y);
+      if (x >= caja.x0 && x <= caja.x1 && y >= caja.y0 && y <= caja.y1) dentro++;
+      if (x > 0) meter(k - 1); if (x < W - 1) meter(k + 1); if (y > 0) meter(k - W); if (y < H - 1) meter(k + W);
+    }
+    // solo lo que se sale por arriba o por abajo del número: una cifra cortada («1» de 12.90) no se borra
+    const alto = caja.y1 - caja.y0;
+    if (dentro < zona.length * 0.3 && (arriba < caja.y0 - 0.15 * alto || abajo > caja.y1 + 0.15 * alto)) borrar.push(zona);
+  };
+  for (let x = 0; x < W; x++) { desde(x); desde((H - 1) * W + x); }
+  for (let y = 0; y < H; y++) { desde(y * W); desde(y * W + W - 1); }
+  borrar.forEach((z) => z.forEach((k) => { v[k] = 255; }));
 }
 
 /* ---------- Interpretar lo leído ---------- */
@@ -860,7 +902,9 @@ function interpretar(words) {
     if (/^\d{5,}/.test(num)) return;   // código de barras
     const peso = PESO_DESPUES.test(der);   // gramos, litros, %
     let v = null, fuerte = false, q;
-    if ((q = num.match(/^(\d{1,3})[.,](\d\d)[.,\-]*$/))) { v = +`${q[1]}.${q[2]}`; fuerte = true; }          // 2.95
+    const centimos = k.t.match(/^(?:chf|fr\.?)?\s?([-–—_~]*)[.,](\d\d)$/i);   // «–.90»: el guion y el punto van delante
+    if (centimos) { v = +`0.${centimos[2]}`; fuerte = !!centimos[1]; }
+    else if ((q = num.match(/^(\d{1,3})[.,](\d\d)[.,\-]*$/))) { v = +`${q[1]}.${q[2]}`; fuerte = true; }          // 2.95
     else if ((q = num.match(/^(\d{1,3})[.,]-+$/))) { v = +q[1]; fuerte = true; }                              // 5.-
     else if ((q = num.match(/^(\d{1,3})[.,](\d)$/))) v = +`${q[1]}.${q[2]}`;                                  // cortado: 13.5
     else if ((q = num.match(/^(\d{1,2})(\d\d)$/)) && !cola) v = +`${q[1]}.${q[2]}`;                            // sin punto: solo como opción
@@ -930,15 +974,15 @@ function esSeguro(g) {
 async function analizar(img, zona, vale, interesa) {
   const W = img.naturalWidth, H = img.naturalHeight, z = zona || { x: 0, y: 0, w: W, h: H };
   const L = Math.max(z.w, z.h), lecturas = [], raros = [];
-  const pasada = async (area, escala, tipo, polaridad, psm, recorte) => {
-    const c = preparar(img, area, escala, tipo, polaridad);
+  const pasada = async (area, escala, tipo, polaridad, psm, recorte, caja) => {
+    const c = preparar(img, area, escala, tipo, polaridad, caja);
     const r = interpretar(await reconocer(c, psm));
     c.width = c.height = 0;
     if (!recorte) raros.push(...r.raros.map((x) => aFoto(x, area, escala)));
     return r.precios.map((x) => ({ ...aFoto(x, area, escala), recorte }));
   };
   const escalaDe = (max) => (zona ? Math.min(3, (0.75 * max) / L) : Math.min(1, max / L));
-  const pasadas = [[1800, 'gris', ''], [1800, 'local', ''], [1300, 'color', 'invertida'], [900, 'gris', ''], [600, 'gris', '']];
+  const pasadas = [[1800, 'gris', ''], [1800, 'local', ''], [1300, 'color', 'invertida'], [900, 'gris', ''], [600, 'gris', ''], [360, 'gris', '']];
   for (const [max, tipo, pol] of pasadas) {
     if (!vale()) return { grupos: [], raros: [] };
     lecturas.push(...await pasada(z, escalaDe(max), tipo, pol, '11', false));
@@ -950,15 +994,16 @@ async function analizar(img, zona, vale, interesa) {
     .sort((a, b) => (interesa ? (interesa(b) ? 1 : 0) - (interesa(a) ? 1 : 0) : 0) || (a.unidad ? 1 : 0) - (b.unidad ? 1 : 0) || b.h - a.h).slice(0, 3);
   // números muy grandes que no se entendieron (quizá el precio): también se releen ampliados
   raros.filter((r) => r.c >= 30 && r.h > 1.25 * mayor).sort((a, b) => b.h - a.h).slice(0, 2)
-    .forEach((r) => { if (!elegidos.some((g) => mismoSitio(g.b, r.b))) elegidos.push({ b: r.b, h: r.h, lecturas: [] }); });
+    .forEach((r) => { if (!elegidos.some((g) => mismoSitio(g.b, r.b))) elegidos.push({ b: r.b, h: r.h, lecturas: [], dosCifras: /^\d\d$/.test(r.t) }); });
   for (const g of elegidos) {
     const h = g.h;
     // márgenes ajustados (con mucho fondo alrededor Tesseract lee peor) y variados
     for (const [px, tipo, psm, mx, my] of [[90, 'gris', '7', 0.4, 0.2], [60, 'local', '7', 0.2, 0.15], [45, 'color', '6', 0.25, 0.15], [32, 'gris', '7', 0.55, 0.2]]) {
       if (!vale()) return { grupos: [], raros: [] };
-      const x0 = Math.max(0, g.b.x0 - mx * h), y0 = Math.max(0, g.b.y0 - my * h);
+      // con solo dos cifras puede faltar el «–.» de delante: se mira también a la izquierda
+      const x0 = Math.max(0, g.b.x0 - (g.dosCifras ? 1.4 : mx) * h), y0 = Math.max(0, g.b.y0 - my * h);
       const area = { x: x0, y: y0, w: Math.min(W, g.b.x1 + mx * h) - x0, h: Math.min(H, g.b.y1 + my * h) - y0 };
-      const nuevas = await pasada(area, Math.min(px / h, 1600 / area.w), tipo, 'auto', psm, true);
+      const nuevas = await pasada(area, Math.min(px / h, 1600 / area.w), tipo, 'auto', psm, true, (g.dosCifras ? { ...g.b, x0: area.x } : g.b));
       g.lecturas.push(...nuevas.filter((x) => mismoSitio(g.b, x.b)));
     }
     if (!g.lecturas.length) continue;
@@ -981,20 +1026,63 @@ function opcionesDe(grupos) {
     }));
   return ops;
 }
+// Si coincide con lo ya pagado en esta tienda bastan menos lecturas, pero sin ningún rival igual o mayor
+const confirma = (g, reg) => reg > 0 && Math.round(g.v * 100) === Math.round(reg * 100)
+  && !g.cortado && !g.dudoso && g.fuertes >= 2 && g.recortes >= 1 && g.acuerdo >= 0.85 && g.conf >= 65;
 // Solo se rellena solo si hay UN precio claro y nada más que le haga competencia
-function decidir({ grupos, raros }) {
+function decidir({ grupos, raros }, reg) {
   const opciones = opcionesDe(grupos);
   const g = grupos.filter((x) => !x.unidad && !x.viejo && !x.peso && x.fuertes).sort((a, b) => b.h - a.h)[0];
-  if (!g || !esSeguro(g)) return { auto: null, opciones };
+  const porRegistro = !!g && !esSeguro(g);
+  if (!g || (porRegistro && !confirma(g, reg))) return { auto: null, opciones };
   const rival = grupos.some((x) => x !== g && !x.viejo && !x.peso && x.v !== g.v
-    && (x.h > 1.25 * g.h || (x.h >= (x.unidad ? 0.75 : 0.5) * g.h && (x.fuertes >= 1 || x.votos[0].total >= 2))));
+    && (x.h > (porRegistro ? 1 : 1.25) * g.h || (x.h >= (x.unidad ? 0.75 : 0.5) * g.h && (x.fuertes >= 1 || x.votos[0].total >= 2))));
   // un número mucho más grande que no se entendió: el precio de verdad puede ser ese
-  const tapado = raros.some((x) => x.h > 1.25 * g.h && x.c >= 40 && !mismoSitio(x.b, g.b));
+  const tapado = raros.some((x) => x.h > (porRegistro ? 1 : 1.25) * g.h && x.c >= 40 && !mismoSitio(x.b, g.b));
   return { auto: rival || tapado ? null : fmt(g.v), opciones };
 }
 
 /* ---------- Hoja de confirmación ---------- */
 let sheetCtx = {};
+// Último precio de este producto en la tienda de la hoja (nunca el de otra tienda)
+function registrado() {
+  return (preciosConocidos(sheetCtx.editId)[norm($('pName').value)] || {})[sheetCtx.store];
+}
+// Pone solo el precio (y las unidades) registrados si el campo está vacío o tiene lo que pusimos nosotros.
+// No cuenta como escrito a mano (userPrice): la foto puede cambiarlo. sheetCtx.auto = lo que pusimos.
+function rellenarRegistrado() {
+  const r = registrado(), precio = $('pPrice'), u = $('pUnits');
+  if (!sheetCtx.editId && !sheetCtx.userPrice && (!precio.value || precio.value === sheetCtx.auto)) {
+    precio.value = r ? fmt(r.precio) : ''; sheetCtx.auto = r ? precio.value : null;
+  }
+  if (!u.value || u.value === sheetCtx.autoUnits) {
+    u.value = (r && r.unidades) || ''; sheetCtx.autoUnits = u.value || null;
+  }
+}
+// El precio lo puso una lectura, un botón o la persona
+function ponerPrecio(v) { $('pPrice').value = v; sheetCtx.auto = null; }
+const esElAnterior = () => !!sheetCtx.auto && $('pPrice').value === sheetCtx.auto;
+// Línea «Precio registrado…» y si subió o bajó
+function renderRef() {
+  const r = sheetCtx.store ? registrado() : null, box = $('priceRef');
+  box.classList.toggle('hidden', !r);
+  box.innerHTML = '';
+  if (r) {
+    const d = new Date(r.fecha), otroAno = d.getFullYear() !== new Date().getFullYear();
+    const fecha = d.toLocaleDateString('es', { day: 'numeric', month: 'short', year: otroAno ? 'numeric' : undefined });
+    box.appendChild(el('span', null, `Precio registrado en ${sheetCtx.store} (${fecha}): ${fmt(r.precio)}`));
+    const p = parseFloat(($('pPrice').value || '').replace(',', '.'));
+    if (p >= 0 && !esElAnterior()) {
+      const dif = Math.round((p - r.precio) * 100) / 100;
+      box.appendChild(el('b', dif > 0 ? 'sube' : dif < 0 ? 'baja' : null,
+        dif > 0 ? `⬆ Subió CHF ${fmt(dif)} (antes ${fmt(r.precio)})` : dif < 0 ? `⬇ Bajó CHF ${fmt(-dif)} (antes ${fmt(r.precio)})` : '= Igual que antes'));
+    }
+  }
+  // si la foto no se leyó, dejar claro que el precio puesto es el viejo
+  if (sheetCtx.fallo) $('ocrStatus').textContent = esElAnterior()
+    ? `⚠ La foto no se leyó con seguridad: ${sheetCtx.auto} es el precio ANTERIOR. Revisa la etiqueta y, si cambió, toca el correcto o escríbelo.`
+    : sheetCtx.fallo;
+}
 function openSheet(o) {
   // objeto nuevo cada vez: cualquier lectura de una hoja anterior queda descartada
   sheetCtx = { ...o, scan: 0, userPrice: false, store: o.store || state.home.store || 'Coop' };
@@ -1006,8 +1094,8 @@ function openSheet(o) {
   $('retake').textContent = o.reading ? 'Otra foto' : '📷 Foto';
   $('ocrNameChip').classList.add('hidden');
   $('pName').value = o.name || ''; $('pPrice').value = o.price ? fmt(o.price) : ''; $('pQty').value = o.qty || 1;
-  const previo = (preciosConocidos()[norm(o.name)] || {})[sheetCtx.store];
-  $('pUnits').value = o.units || (previo && previo.unidades) || '';
+  $('pUnits').value = o.units || '';
+  rellenarRegistrado();
   $('pNote').value = notaDe(o.name || ''); notaTocada = false;
   $('sheetBg').classList.remove('hidden');
   updateAddLabel();
@@ -1026,6 +1114,7 @@ function updateAddLabel() {
   const p = parseFloat(($('pPrice').value || '').replace(',', '.')) || 0, q = parseInt($('pQty').value) || 1;
   const u = parseInt($('pUnits').value) || 0;
   renderCmp();
+  renderRef();
   // precio por unidad de lo que tienes en la mano, comparado con lo pagado en otras tiendas
   const uh = $('unitHint');
   if (p && u > 1) {
@@ -1047,9 +1136,9 @@ function updateAddLabel() {
 }
 // lo que la persona escribe o toca manda: ninguna lectura lo pisa
 $('pPrice').onfocus = () => { sheetCtx.userPrice = true; };
-$('pPrice').oninput = () => { sheetCtx.userPrice = true; updateAddLabel(); };
+$('pPrice').oninput = () => { sheetCtx.userPrice = true; sheetCtx.auto = null; updateAddLabel(); };
 $('pQty').oninput = updateAddLabel; $('pUnits').oninput = updateAddLabel;
-$('pName').oninput = () => { if (!notaTocada) $('pNote').value = notaDe($('pName').value); updateAddLabel(); };
+$('pName').oninput = () => { if (!notaTocada) $('pNote').value = notaDe($('pName').value); rellenarRegistrado(); updateAddLabel(); };
 $('qMinus').onclick = () => { $('pQty').value = Math.max(1, (parseInt($('pQty').value) || 1) - 1); updateAddLabel(); };
 $('qPlus').onclick = () => { $('pQty').value = (parseInt($('pQty').value) || 1) + 1; updateAddLabel(); };
 $('sheetCancel').onclick = closeSheet;
