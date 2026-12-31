@@ -122,7 +122,7 @@ const DB = {
     this.saveLocal(); render();
   },
 };
-function syncErr(e) { console.error(e); $('syncState').textContent = '⚠ Error de sincronización: ' + (e.message || e); }
+function syncErr(e) { console.error(e); $('syncState').classList.add('error'); $('syncState').textContent = '⚠ Error de sincronización: ' + (e.message || e); }
 function loadScript(src) {
   return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
 }
@@ -405,7 +405,7 @@ function render() {
     plus.onclick = () => { const q = (it.qty || 1) + 1; DB.updateItem(it.id, { qty: q }); toast(`${it.name}: ${q}`); };
     li.appendChild(plus);
     const cam = el('button', 'cam'); cam.setAttribute('aria-label', `Tomar foto del precio de ${it.name}`);
-    cam.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+    cam.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
     cam.onclick = () => startScan(it.id);
     li.appendChild(cam);
     const del = el('button', 'del', '✕'); del.setAttribute('aria-label', `Borrar ${it.name}`);

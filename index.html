@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 
@@ -47,6 +47,7 @@
 <section id="app" class="screen hidden">
   <header class="top">
     <div class="top-row">
+      <div class="sync" id="syncState"></div>
       <div>
         <div class="muted-light" id="whoLabel">—</div>
         <div class="total-big"><span class="cur">CHF</span> <span id="totalTop">0.00</span></div>
@@ -61,7 +62,6 @@
       <div class="budget-row"><span id="budgetLabel"></span><span id="budgetLeft"></span></div>
     </div>
     <button class="budget-chip hidden" id="budgetChip" type="button">💰 ¿Cuánto dinero llevas? Ponlo aquí</button>
-    <div class="sync" id="syncState"></div>
   </header>
 
   <main>
@@ -76,10 +76,10 @@
       </form>
       <button type="button" class="prod-open hidden" id="openProducts"></button>
       <div class="sec-row" id="listTitle"><span>En la lista</span></div>
-      <p class="hint center">📷 foto al precio · toca el nombre para comparar o escribir el precio · + para una más</p>
       <div class="estimate hidden" id="estimate"></div>
       <ul id="pendingList" class="list"></ul>
       <div id="pendingEmpty" class="empty hidden">La lista está vacía.</div>
+      <p class="hint center">📷 foto al precio · toca el nombre para comparar o escribir el precio · + para una más</p>
     </div>
 
     <!-- Carrito -->
@@ -105,7 +105,7 @@
       <ul id="historyList" class="list"></ul>
       <p class="hint center hidden" id="historyHint">← Desliza una compra a la izquierda para borrarla</p>
       <div id="historyEmpty" class="empty hidden">Todavía no hay compras guardadas.</div>
-      <button class="btn link" id="openSetup" style="width:100%;margin-top:16px">Ajustes: nombres, código de la casa y Firebase</button>
+      <button class="btn link" id="openSetup">Ajustes: nombres, código de la casa y Firebase</button>
     </div>
   </main>
 
@@ -115,9 +115,9 @@
   </button>
 
   <nav class="tabs">
-    <button data-tab="lista" class="active">Lista <span class="badge" id="badgeLista">0</span></button>
-    <button data-tab="carrito">Carrito <span class="badge" id="badgeCarrito">0</span></button>
-    <button data-tab="historial">Historial</button>
+    <button data-tab="lista" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>Lista <span class="badge" id="badgeLista">0</span></button>
+    <button data-tab="carrito"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M2 3h3l3 12h11l2-8H6"/></svg>Carrito <span class="badge" id="badgeCarrito">0</span></button>
+    <button data-tab="historial"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historial</button>
   </nav>
 </section>
 
@@ -202,6 +202,6 @@
 
 <div class="toast hidden" id="toast" role="status"></div>
 
-<script src="app.js?v=14" defer></script>
+<script src="app.js?v=15" defer></script>
 </body>
 </html>
