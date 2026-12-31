@@ -950,7 +950,7 @@ function resumir(g) {
   const orden = [...votos.values()].sort((a, b) => b.fuertes - a.fuertes || b.total - a.total);
   const mejor = orden[0], fuertes = orden.reduce((s, x) => s + x.fuertes, 0);
   // tamaño y posición: la mediana de las lecturas de la foto entera (los recortes no cambian la caja)
-  const base = g.lecturas.filter((l) => !l.recorte);
+  const base = g.lecturas.filter((l) => !l.recorte && !l.fila);   // la fila mide la cifra, no la caja del lector
   const porAlto = [...(base.length ? base : g.lecturas)].sort((a, b) => a.h - b.h);
   const media = porAlto[Math.floor((porAlto.length - 1) / 2)];
   g.h = media.h; g.b = media.b;
@@ -967,6 +967,83 @@ function resumir(g) {
 // Seguro = varias pasadas distintas leyeron lo mismo (también ampliado), y en Suiza acaba en 0 o 5
 function esSeguro(g) {
   return !g.cortado && !g.dudoso && g.fuertes >= 5 && g.recortes >= 3 && g.acuerdo >= 0.85 && g.conf >= 80 && Math.round(g.v * 100) % 5 === 0;
+}
+
+/* Cifras grandes (precio de etiqueta electrónica): el marco oscuro y el texto pegado confunden a
+   Tesseract. Se buscan 3–5 manchas de igual alto en fila y se leen solas, enderezadas, sobre blanco. */
+function filasDeCifras(img, z) {
+  // misma escala y medidas al leer una zona tocada que la foto entera
+  const total = Math.max(img.naturalWidth, img.naturalHeight), k = Math.min(1, 1200 / total), bin = preparar(img, z, k, 'local', '');
+  const W = bin.width, H = bin.height, L = total * k, p = bin.getContext('2d').getImageData(0, 0, W, H).data;
+  bin.width = bin.height = 0;
+  const negro = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0, a = 0; x <= W; x++) {
+    if (x < W && !p[(y * W + x) * 4]) { negro[y * W + x] = 1; continue; }
+    if (x - a > 0.06 * L) negro.fill(0, y * W + a, y * W + x);   // raya larga: marco o estante, no una cifra
+    a = x + 1;
+  }
+  const marca = new Int32Array(W * H), manchas = [], pila = [];
+  const meter = (i, id) => { if (negro[i] && !marca[i]) { marca[i] = id; pila.push(i); } };
+  for (let s = 0; s < W * H; s++) {
+    if (!negro[s] || marca[s]) continue;
+    const o = { id: manchas.length + 1, x0: W, y0: H, x1: 0, y1: 0, n: 0 };
+    meter(s, o.id);
+    while (pila.length) {
+      const i = pila.pop(), x = i % W, y = (i - x) / W; o.n++;
+      o.x0 = Math.min(o.x0, x); o.x1 = Math.max(o.x1, x + 1); o.y0 = Math.min(o.y0, y); o.y1 = Math.max(o.y1, y + 1);
+      if (x > 0) meter(i - 1, o.id); if (x < W - 1) meter(i + 1, o.id); if (y > 0) meter(i - W, o.id); if (y < H - 1) meter(i + W, o.id);
+    }
+    o.w = o.x1 - o.x0; o.h = o.y1 - o.y0; manchas.push(o);
+  }
+  const filas = [];
+  manchas.filter((o) => o.h > 0.02 * L && o.h < 0.3 * L && o.w > 0.12 * o.h && o.w < 1.25 * o.h && o.n > 0.2 * o.w * o.h && o.n < 0.85 * o.w * o.h)
+    .sort((a, b) => a.x0 - b.x0).forEach((o) => {
+      const f = filas.find((f) => {
+        const u = f[f.length - 1], h = Math.max(o.h, u.h);
+        return Math.abs(o.h - u.h) < 0.2 * h && Math.abs(o.y1 - u.y1) < 0.25 * h && o.x0 - u.x1 < 0.9 * h && o.x0 > u.x1 - 0.15 * h;
+      });
+      if (f) f.push(o); else filas.push([o]);
+    });
+  const alto = (f) => Math.max(...f.map((o) => o.h));
+  return filas.filter((f) => f.length >= 3 && f.length <= 5).sort((a, b) => alto(b) - alto(a)).slice(0, 4).map((f) => {
+    const h = alto(f), a = f[0], u = f[f.length - 1];
+    const x0 = a.x0, x1 = u.x1, y0 = Math.min(...f.map((o) => o.y0)), y1 = Math.max(...f.map((o) => o.y1));
+    const ids = new Set(f.map((o) => o.id));
+    const giro = Math.atan2(u.y1 - a.y1, (u.x0 + u.x1 - a.x0 - a.x1) / 2);
+    // la forma sirve de máscara (un poco más gruesa) y dentro va la foto, con sus bordes suaves
+    const forma = document.createElement('canvas'); forma.width = x1 - x0 + 4; forma.height = y1 - y0 + 4;
+    const d = forma.getContext('2d').createImageData(forma.width, forma.height);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (ids.has(marca[y * W + x])) d.data[((y - y0 + 2) * forma.width + x - x0 + 2) * 4 + 3] = 255;
+    const g0 = forma.getContext('2d');
+    g0.putImageData(d, 0, 0);
+    // el punto puede no salir como mancha: entre cifra y cifra, abajo, se deja ver la foto
+    f.slice(1).forEach((o, i) => g0.fillRect(f[i].x1 - x0 + 2, Math.max(f[i].y1, o.y1) - 0.25 * h - y0 + 2, o.x0 - f[i].x1, 0.25 * h));
+    const solo = document.createElement('canvas'); solo.width = forma.width / k; solo.height = forma.height / k;
+    const s = solo.getContext('2d');
+    for (const dx of [-2, 0, 2]) for (const dy of [-2, 0, 2]) s.drawImage(forma, dx / k, dy / k, solo.width, solo.height);
+    s.globalCompositeOperation = 'source-in';
+    s.drawImage(img, z.x + (x0 - 2) / k, z.y + (y0 - 2) / k, solo.width, solo.height, 0, 0, solo.width, solo.height);
+    // contraste: la tinta a negro y el papel a blanco
+    const foto = s.getImageData(0, 0, solo.width, solo.height), q = foto.data, tonos = [];
+    for (let j = 0; j < q.length; j += 4) if (q[j + 3] === 255) tonos.push((77 * q[j] + 150 * q[j + 1] + 29 * q[j + 2]) >> 8);
+    tonos.sort((a, b) => a - b);
+    const lo = tonos[Math.floor(tonos.length * 0.05)] || 0, hi = tonos[Math.floor(tonos.length * 0.9)] || 255;
+    for (let j = 0; j < q.length; j += 4) {
+      const v = q[j + 3] === 255 ? (((77 * q[j] + 150 * q[j + 1] + 29 * q[j + 2]) >> 8) - lo) * 255 / Math.max(1, hi - lo) : 255;
+      q[j] = q[j + 1] = q[j + 2] = v; q[j + 3] = 255;
+    }
+    s.putImageData(foto, 0, 0);
+    // «cursiva» < 0 endereza las cifras de Aldi y «ancho» las separa: sin eso su «4» abierto se lee «L» o «0»
+    const limpia = (px, cursiva, ancho) => {
+      const e = (px * k) / h, c = document.createElement('canvas'), g = c.getContext('2d');
+      c.width = (solo.width * e + 2 * px) * ancho; c.height = solo.height * e + px;
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.translate(c.width / 2, c.height / 2); g.scale(ancho, 1); g.transform(1, 0, cursiva, 1, 0, 0); g.rotate(-giro);
+      g.drawImage(solo, -solo.width * e / 2, -solo.height * e / 2, solo.width * e, solo.height * e);
+      return c;
+    };
+    return { cifras: f.length, b: { x0: z.x + x0 / k, y0: z.y + y0 / k, x1: z.x + x1 / k, y1: z.y + y1 / k }, h: h / k, limpia };
+  });
 }
 
 /* Lee la foto (o una zona): primero busca números en toda la imagen con varios preparados,
@@ -987,6 +1064,23 @@ async function analizar(img, zona, vale, interesa) {
     if (!vale()) return { grupos: [], raros: [] };
     lecturas.push(...await pasada(z, escalaDe(max), tipo, pol, '11', false));
   }
+  const deFilas = [];
+  for (const f of filasDeCifras(img, z)) {
+    const leidos = [];
+    for (const [px, cursiva, ancho] of [[28, -0.15, 1.3], [40, -0.15, 1.3], [64, -0.15, 1.3], [52, -0.15, 1], [52, 0, 1]]) {
+      if (!vale()) return { grupos: [], raros: [] };
+      const texto = (await reconocer(f.limpia(px, cursiva, ancho), '7')).map((w) => w.text).join('');
+      const m = texto.replace(/[L£]/g, '4').match(/^\D?(\d{1,3})[.,](\d\d)\D?$/);
+      // tantas cifras leídas como manchas había: si no, se coló o se perdió una
+      if (m && (m[1] + m[2]).length === f.cifras && +`${m[1]}.${m[2]}` > 0) leidos.push(+`${m[1]}.${m[2]}`);
+    }
+    // solo lo leído dos veces; no cuentan como «recorte»: solas nunca bastan para rellenar el precio (esSeguro)
+    leidos.filter((v) => leidos.indexOf(v) !== leidos.lastIndexOf(v))
+      .forEach((v) => deFilas.push({ v, fila: true, fuerte: true, b: f.b, h: f.h, c: 70, unidad: false, peso: false, viejo: false }));
+  }
+  // las filas pequeñas (precio por kg, peso) no, si hay una claramente más grande
+  const altoFila = Math.max(0, ...deFilas.map((l) => l.h), ...lecturas.filter((l) => l.fuerte).map((l) => l.h));
+  lecturas.push(...deFilas.filter((l) => l.h >= 0.6 * altoFila));
   const grupos = agrupar(lecturas).map(resumir);
   // se releen ampliados los candidatos más grandes (y lo que se haya tocado)
   const mayor = Math.max(0, ...grupos.map((g) => g.h));
